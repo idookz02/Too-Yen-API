@@ -15,6 +15,7 @@ export const masterTier = pgTable("master_tier", {
   name: varchar("name", { length: 100 }).notNull().unique(),
   minLikes: integer("min_likes").notNull().unique(),
   isActive: boolean("is_active").notNull().default(true),
+  iconPath: varchar("icon_path", { length: 500 }), // master-icons object path (ADR-009)
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

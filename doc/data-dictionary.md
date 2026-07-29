@@ -35,6 +35,7 @@ FK behavior: tier_id RESTRICT (master_tier ใช้ soft delete) | trigger `use
 | {x}_id | BIGINT | NO | PK | รหัส entry / Entry ID |
 | name | VARCHAR(100) | NO | UK | ชื่อ entry ห้ามซ้ำในชนิดเดียวกัน / Entry name, unique per type |
 | is_active | BOOLEAN | NO | | soft delete — FALSE = ซ่อนจาก dropdown แต่สูตรเดิมยังอ้างได้ / Hidden from selection, existing refs intact (ADR-003) |
+| icon_path | VARCHAR(500) | YES | | ไอคอน (ไม่บังคับ) เก็บเป็น object path ใน bucket `master-icons` / Optional icon (ADR-009) |
 | created_at | DATETIME | NO | | วันที่สร้าง / Created time |
 
 Constraints: UNIQUE(name) ต่อตาราง | Admin "Delete" = `is_active = FALSE` ไม่ลบ row จริง
@@ -49,6 +50,7 @@ Constraints: UNIQUE(name) ต่อตาราง | Admin "Delete" = `is_active
 | name | VARCHAR(100) | NO | UK | ชื่อระดับ เช่น Rookie, Commis Chef, Sous Chef, Master Chef / Tier name |
 | min_likes | INT | NO | UK | ยอดไลก์รวมขั้นต่ำ — user อยู่ tier สูงสุดที่ผ่านเกณฑ์ / Min total likes threshold |
 | is_active | BOOLEAN | NO | | soft delete เหมือน master อื่น / Soft delete (ADR-003) |
+| icon_path | VARCHAR(500) | YES | | ไอคอน (ไม่บังคับ) เก็บเป็น object path ใน bucket `master-icons` / Optional icon (ADR-009) |
 | created_at | DATETIME | NO | | วันที่สร้าง / Created time |
 
 Constraints: UNIQUE(name), UNIQUE(min_likes) | `users.tier_id` อัปเดตด้วย trigger บน recipe_like (insert/delete), recipe (delete), users (insert) ผ่านฟังก์ชัน `recalc_user_tier()` — นับไลก์ทุกสูตรที่ยังอยู่ทุกสถานะ

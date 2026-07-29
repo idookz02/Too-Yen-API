@@ -9,6 +9,7 @@ export const masterEquipment = pgTable(
       .generatedAlwaysAsIdentity(),
     name: varchar("name", { length: 100 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    iconPath: varchar("icon_path", { length: 500 }), // master-icons object path (ADR-009)
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

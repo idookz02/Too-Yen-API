@@ -17,6 +17,7 @@ export type MasterRow = {
   name: string;
   isActive: boolean;
   createdAt: Date;
+  iconPath: string | null;
   minLikes?: number;
 };
 
@@ -38,6 +39,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
         }));
       }
       case "cooking-methods": {
@@ -51,6 +53,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
         }));
       }
       case "categories": {
@@ -64,6 +67,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
         }));
       }
       case "equipment": {
@@ -77,6 +81,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
         }));
       }
       case "ingredients": {
@@ -90,6 +95,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
         }));
       }
       case "units": {
@@ -103,6 +109,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
         }));
       }
       case "tiers": {
@@ -116,6 +123,7 @@ export class MastersRepository {
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
+          iconPath: r.iconPath,
           minLikes: r.minLikes,
         }));
       }

@@ -4,17 +4,35 @@ import {
   type MasterRow,
 } from "../repositories/admin-master.repository";
 import { badRequest, conflict, notFound } from "../../../shared/utils/errors";
+import {
+  BUCKETS,
+  buildObjectPath,
+  storageService,
+  type StorageService,
+} from "../../../shared/services/storage.service";
+import {
+  mediaProcessingService,
+  type MediaProcessingService,
+} from "../../../shared/services/media-processing.service";
 import type { MasterTypeParam } from "../../masters/dto/masters.dto";
 import { MASTER_TYPES } from "../../masters/dto/masters.dto";
 import type { CreateMasterInput, UpdateMasterInput } from "../dto/admin-master.dto";
 
-export type AdminMasterServiceDeps = { repo?: AdminMasterRepository };
+export type AdminMasterServiceDeps = {
+  repo?: AdminMasterRepository;
+  storage?: Pick<StorageService, "upload" | "remove" | "publicUrl">;
+  media?: Pick<MediaProcessingService, "processImage">;
+};
 
 export class AdminMasterService {
   private readonly repo: AdminMasterRepository;
+  private readonly storage: NonNullable<AdminMasterServiceDeps["storage"]>;
+  private readonly media: NonNullable<AdminMasterServiceDeps["media"]>;
 
   constructor(deps: AdminMasterServiceDeps = {}) {
     this.repo = deps.repo ?? adminMasterRepository;
+    this.storage = deps.storage ?? storageService;
+    this.media = deps.media ?? mediaProcessingService;
   }
 
   // GET /admin/master/types
@@ -116,6 +134,37 @@ export class AdminMasterService {
     return this.mapItem(type, row);
   }
 
+  // PUT /admin/master/{type}/{id}/icon — replaces any existing icon (ADR-009)
+  async setIcon(type: MasterTypeParam, id: number, file: File) {
+    const current = await this.repo.findById(type, id);
+    if (!current) throw notFound("Entry not found", "ENTRY_NOT_FOUND");
+    const previous = current.iconPath; // read before the write, not after
+
+    const processed = await this.media.processImage(file, "masterIcon");
+    // {type}/{id}/ prefix: ids collide across the 7 master tables
+    const path = await this.storage.upload(
+      BUCKETS.masterIcons,
+      buildObjectPath(`${type}/${id}`, processed),
+      processed,
+    );
+    await this.repo.setIconPath(type, id, path);
+    if (previous) await this.storage.remove(BUCKETS.masterIcons, [previous]);
+
+    const row = await this.repo.findById(type, id);
+    if (!row) throw new Error(`master ${type}/${id} vanished after icon upload`);
+    return this.mapItem(type, row);
+  }
+
+  // DELETE /admin/master/{type}/{id}/icon → 204; no-op when there is no icon
+  async deleteIcon(type: MasterTypeParam, id: number) {
+    const current = await this.repo.findById(type, id);
+    if (!current) throw notFound("Entry not found", "ENTRY_NOT_FOUND");
+    const previous = current.iconPath; // read before the write, not after
+    if (!previous) return;
+    await this.repo.setIconPath(type, id, null);
+    await this.storage.remove(BUCKETS.masterIcons, [previous]);
+  }
+
   private mapItem(type: MasterTypeParam, row: MasterRow) {
     return {
       id: row.id,
@@ -123,6 +172,9 @@ export class AdminMasterService {
       is_active: row.isActive,
       in_use_count: row.inUseCount,
       used: row.inUseCount > 0,
+      icon_url: row.iconPath
+        ? this.storage.publicUrl(BUCKETS.masterIcons, row.iconPath)
+        : null,
       created_at: row.createdAt.toISOString(),
       ...(type === "tiers" && row.minLikes != null ? { min_likes: row.minLikes } : {}),
     };

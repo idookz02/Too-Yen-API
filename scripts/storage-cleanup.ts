@@ -2,7 +2,8 @@
  * Storage orphan cleanup (Step 9, implementation-plan Phase 8) — lists every
  * object per bucket, diffs against the paths referenced in the DB
  * (recipe_media.object_path, cooking_step.image_path, comment.image_path,
- * users.profile_picture_path) and removes the unreferenced ones — e.g. images
+ * users.profile_picture_path, icon_path on the 7 master tables) and removes
+ * the unreferenced ones — e.g. images
  * of soft-deleted comments or files left behind by crashed uploads.
  *
  * DRY-RUN by default (prints what would be deleted).
@@ -12,7 +13,19 @@
 import { createClient } from "@supabase/supabase-js";
 import { isNotNull } from "drizzle-orm";
 import { db } from "../src/db";
-import { comment, cookingStep, recipeMedia, users } from "../src/db/schema";
+import {
+  comment,
+  cookingStep,
+  ingredient,
+  masterCategory,
+  masterCookingMethod,
+  masterEquipment,
+  masterSkillLevel,
+  masterTier,
+  recipeMedia,
+  unit,
+  users,
+} from "../src/db/schema";
 import { BUCKETS, type Bucket } from "../src/shared/services/storage.service";
 import { env } from "../src/config/environment";
 
@@ -63,15 +76,36 @@ async function referencedPaths(): Promise<Record<Bucket, Set<string>>> {
     .from(users)
     .where(isNotNull(users.profilePicturePath));
 
+  // one icon_path column per master table (decision 2026-07-29)
+  const masterTables = [
+    masterSkillLevel,
+    masterCookingMethod,
+    masterCategory,
+    masterEquipment,
+    masterTier,
+    ingredient,
+    unit,
+  ];
+  const icons: string[] = [];
+  for (const table of masterTables) {
+    const rows = await db
+      .select({ path: table.iconPath })
+      .from(table)
+      .where(isNotNull(table.iconPath));
+    icons.push(...rows.map((r) => r.path!));
+  }
+
   const refs: Record<Bucket, Set<string>> = {
     [BUCKETS.recipeMedia]: new Set(),
     [BUCKETS.avatars]: new Set(),
     [BUCKETS.commentImages]: new Set(),
+    [BUCKETS.masterIcons]: new Set(),
   };
   for (const m of media) refs[m.bucket as Bucket]?.add(m.path);
   for (const s of steps) refs[BUCKETS.recipeMedia].add(s.path!);
   for (const c of comments) refs[BUCKETS.commentImages].add(c.path!);
   for (const a of avatars) refs[BUCKETS.avatars].add(a.path!);
+  for (const i of icons) refs[BUCKETS.masterIcons].add(i);
   return refs;
 }
 

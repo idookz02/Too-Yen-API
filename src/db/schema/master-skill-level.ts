@@ -8,6 +8,7 @@ export const masterSkillLevel = pgTable("master_skill_level", {
     .generatedAlwaysAsIdentity(),
   name: varchar("name", { length: 100 }).notNull().unique(),
   isActive: boolean("is_active").notNull().default(true),
+  iconPath: varchar("icon_path", { length: 500 }), // master-icons object path (ADR-009)
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

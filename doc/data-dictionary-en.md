@@ -36,6 +36,7 @@ Identical structure across all 4 tables; only the PK name differs (`skill_level_
 | {x}_id | BIGINT | NO | PK | Entry ID |
 | name | VARCHAR(100) | NO | UK | Entry name, unique per type |
 | is_active | BOOLEAN | NO | | Soft delete — FALSE hides the entry from selection lists while existing recipe references stay intact (ADR-003) |
+| icon_path | VARCHAR(500) | YES | | Optional icon, object path in the `master-icons` bucket (ADR-009) |
 | created_at | DATETIME | NO | | Created time |
 | updated_at | DATETIME | NO | | Last updated, stamped by the `set_updated_at()` BEFORE UPDATE trigger |
 
@@ -51,6 +52,7 @@ Constraints: UNIQUE(name) per table | Admin "Delete" sets `is_active = FALSE`; r
 | name | VARCHAR(100) | NO | UK | Tier name, e.g. Rookie, Commis Chef, Sous Chef, Master Chef |
 | min_likes | INT | NO | UK | Minimum total likes threshold — a user holds the highest tier whose threshold they meet |
 | is_active | BOOLEAN | NO | | Soft delete, same convention as other masters (ADR-003) |
+| icon_path | VARCHAR(500) | YES | | Optional icon, object path in the `master-icons` bucket (ADR-009) |
 | created_at | DATETIME | NO | | Created time |
 | updated_at | DATETIME | NO | | Last updated, stamped by the `set_updated_at()` BEFORE UPDATE trigger |
 
@@ -89,6 +91,7 @@ Grown from free-text on recipe save (find-or-create, ADR-001) **and** managed vi
 | ingredient_id | BIGINT | NO | PK | Ingredient ID |
 | name | VARCHAR(150) | NO | UK | Ingredient name, grown from user autocomplete input |
 | is_active | BOOLEAN | NO | | Soft delete (ADR-003) — hidden from selection, existing recipe references stay intact |
+| icon_path | VARCHAR(500) | YES | | Optional icon, object path in the `master-icons` bucket (ADR-009) |
 | created_at | DATETIME | NO | | Created time |
 | updated_at | DATETIME | NO | | Last updated, stamped by the `set_updated_at()` BEFORE UPDATE trigger |
 
@@ -105,6 +108,7 @@ Grown from free-text on recipe save (find-or-create, ADR-007) **and** managed vi
 | unit_id | BIGINT | NO | PK | Unit ID |
 | name | VARCHAR(100) | NO | UK | Unit name (tbsp, gram, ...) — shared list across all ingredients, grown from autocomplete |
 | is_active | BOOLEAN | NO | | Soft delete (ADR-003) — hidden from selection, existing recipe references stay intact |
+| icon_path | VARCHAR(500) | YES | | Optional icon, object path in the `master-icons` bucket (ADR-009) |
 | created_at | DATETIME | NO | | Created time |
 | updated_at | DATETIME | NO | | Last updated, stamped by the `set_updated_at()` BEFORE UPDATE trigger |
 

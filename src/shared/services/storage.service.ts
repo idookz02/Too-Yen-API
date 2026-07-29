@@ -4,6 +4,8 @@
  *   recipe-media/{recipe_id}/{uuid}.{ext}
  *   avatars/{user_id}/{uuid}.{ext}
  *   comment-images/{comment_id}/{uuid}.{ext}
+ *   master-icons/{type}/{id}/{uuid}.{ext}   (type prefix: ids collide across
+ *                                            the 7 master tables)
  * Client is created lazily so importing this file needs no env vars.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -13,6 +15,7 @@ export const BUCKETS = {
   recipeMedia: "recipe-media",
   avatars: "avatars",
   commentImages: "comment-images",
+  masterIcons: "master-icons",
 } as const;
 
 export type Bucket = (typeof BUCKETS)[keyof typeof BUCKETS];

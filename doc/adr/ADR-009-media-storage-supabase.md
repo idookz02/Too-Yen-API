@@ -15,6 +15,13 @@
 - **`users.profile_picture_path`** เปลี่ยนจาก URL เป็น object path ให้สอดคล้องกัน
 - **`comment.image_path`** (nullable) — comment แนบรูปได้ 1 รูป bucket เดียวกัน
 
+### Amendment (2026-07-29): icon ของ master data
+
+- **`icon_path`** (nullable, VARCHAR(500)) เพิ่มในตาราง master ทั้ง 7 ตัว — `master_skill_level`, `master_cooking_method`, `master_category`, `master_equipment`, `master_tier`, `ingredient`, `unit`
+- ใช้ bucket ใหม่ **`master-icons`** (public เหมือน bucket อื่น) path = `{type}/{id}/{uuid}.webp` — prefix `{type}` จำเป็นเพราะ id ซ้ำกันข้ามตาราง (category 3 กับ unit 3 มีทั้งคู่)
+- upload ผ่าน `PUT /admin/master/{type}/{id}/icon`, ลบผ่าน `DELETE .../icon` — upload ซ้ำจะแทนที่ไฟล์เดิมและลบไฟล์เก่าทิ้ง; ย่อเป็น WebP ด้านยาว 256 px
+- API ตอบ `icon_url` (public URL หรือ `null`) ทั้งฝั่ง admin และ dropdown สาธารณะ — DB ยังเก็บ path เท่านั้นตามหลักเดิม
+
 ## Consequences
 
 - ลบ recipe (hard delete) → row ใน recipe_media หายตาม CASCADE แต่**ไฟล์บน Supabase ไม่หายเอง** ต้องมี cleanup job/trigger เรียก Storage API ลบไฟล์

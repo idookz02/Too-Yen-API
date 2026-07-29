@@ -13,7 +13,7 @@ References: admin-master-data.md, ADR-003/004/011/012 | Auth: **admin only** —
 Ordered by name A→Z (AC 12) — tiers are ordered by min_likes
 
 ```json
-{ "data": [ { "id": 1, "name": "Beginner", "is_active": true, "in_use_count": 12, "used": true, "created_at": "..." } ] }
+{ "data": [ { "id": 1, "name": "Beginner", "is_active": true, "in_use_count": 12, "used": true, "icon_url": "https://…/master-icons/skill-levels/1/….webp", "created_at": "..." } ] }
 ```
 
 `in_use_count` = number of recipes (or users, for tiers) referencing the entry — used for the delete warning (AC 7)
@@ -43,8 +43,20 @@ Response `200` | tiers: `min_likes` is editable — the backend must run `recalc
 **Soft delete** — sets `is_active = false`; existing recipes keep their references (AC 10, ADR-003)
 Response `204`
 
+## PUT /admin/master/{type}/{id}/icon
+
+**Optional icon, every master type (2026-07-29).** `multipart/form-data`: `file`* (image)
+Stored in the public `master-icons` bucket at `{type}/{id}/{uuid}.webp` (ADR-009 — the `{type}` prefix keeps ids unique across the 7 tables). Compressed to WebP, 256 px long edge; input ≤ 5 MB → `400 FILE_TOO_LARGE`.
+Uploading again **replaces** the icon and deletes the previous file.
+Response `200` (the entry, with the new `icon_url`) | Errors: `404 ENTRY_NOT_FOUND`
+
+## DELETE /admin/master/{type}/{id}/icon
+
+Clears `icon_path` and removes the stored file. Idempotent (no icon → still `204`).
+Response `204` | Errors: `404 ENTRY_NOT_FOUND`
+
 ## GET /admin/master/types
 
 Type list for rendering tabs → `200 { "types": ["skill-levels", "cooking-methods", "categories", "equipment", "ingredients", "units", "tiers"] }`
 
-> **User-facing dropdowns** (no admin required): `GET /master/{type}` — returns `is_active = true` entries only, used by the Create Recipe form / Advanced Search filters (AC 11)
+> **User-facing dropdowns** (no admin required): `GET /master/{type}` — returns `is_active = true` entries only, used by the Create Recipe form / Advanced Search filters (AC 11). Each entry carries `icon_url` (`null` when unset). Master refs embedded in other responses (recipe detail's `category`/`skill_level`/`equipment`, profile's `tier`) stay `{ id, name }` — map by id against the dropdown list.

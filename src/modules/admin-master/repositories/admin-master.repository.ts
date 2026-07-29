@@ -17,6 +17,7 @@ export type MasterRow = {
   name: string;
   isActive: boolean;
   createdAt: Date;
+  iconPath: string | null;
   minLikes: number | null;
   inUseCount: number;
 };
@@ -105,6 +106,7 @@ const selection = (cfg: TypeConfig) => ({
   name: cfg.table.name,
   isActive: cfg.table.isActive,
   createdAt: cfg.table.createdAt,
+  iconPath: cfg.table.iconPath,
   minLikes: cfg.minLikes ?? sql<number | null>`null`,
   inUseCount: cfg.inUseCount,
 });
@@ -202,6 +204,20 @@ export class AdminMasterRepository {
     await executor
       .update(cfg.table)
       .set(values as never)
+      .where(eq(cfg.id, id));
+  }
+
+  /** Set (or clear, with null) the master-icons object path (ADR-009). */
+  async setIconPath(
+    type: MasterTypeParam,
+    id: number,
+    iconPath: string | null,
+    executor: Executor = db,
+  ): Promise<void> {
+    const cfg = CONFIG[type];
+    await executor
+      .update(cfg.table)
+      .set({ iconPath } as never)
       .where(eq(cfg.id, id));
   }
 

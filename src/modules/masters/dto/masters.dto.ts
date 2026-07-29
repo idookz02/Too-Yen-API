@@ -24,6 +24,9 @@ export const MasterItemDTO = t.Object(
     id: t.Number({ description: "Primary key", examples: [1] }),
     name: t.String({ examples: ["Beginner"] }),
     is_active: t.Boolean({ examples: [true] }),
+    icon_url: t.Union([t.String(), t.Null()], {
+      description: "Public URL of the entry's icon, or null (decision 2026-07-29)",
+    }),
     created_at: t.String({ format: "date-time" }),
     // present only for tiers (ADR-012)
     min_likes: t.Optional(t.Number({ examples: [500] })),

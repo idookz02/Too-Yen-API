@@ -1,4 +1,5 @@
 import { mastersRepository } from "../repositories/masters.repository";
+import { BUCKETS, storageService } from "../../../shared/services/storage.service";
 import type { MasterTypeParam } from "../dto/masters.dto";
 
 export class MastersService {
@@ -10,6 +11,9 @@ export class MastersService {
         id: r.id,
         name: r.name,
         is_active: r.isActive,
+        icon_url: r.iconPath
+          ? storageService.publicUrl(BUCKETS.masterIcons, r.iconPath)
+          : null,
         created_at: r.createdAt.toISOString(),
         ...(r.minLikes !== undefined ? { min_likes: r.minLikes } : {}),
       })),

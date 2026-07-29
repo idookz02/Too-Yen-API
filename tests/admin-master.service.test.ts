@@ -4,7 +4,10 @@
  * (ADR-012), soft delete.
  */
 import { beforeEach, describe, expect, it } from "bun:test";
-import { AdminMasterService } from "../src/modules/admin-master/services/admin-master.service";
+import {
+  AdminMasterService,
+  type AdminMasterServiceDeps,
+} from "../src/modules/admin-master/services/admin-master.service";
 import { AppError } from "../src/shared/utils/errors";
 import type {
   AdminMasterRepository,
@@ -16,6 +19,8 @@ type State = {
   rows: Map<MasterTypeParam, MasterRow[]>;
   recalcCount: number;
   nextId: number;
+  uploaded: { bucket: string; path: string }[];
+  removed: string[];
 };
 
 let state: State;
@@ -26,13 +31,14 @@ const row = (over: Partial<MasterRow> = {}): MasterRow => ({
   name: "Beginner",
   isActive: true,
   createdAt: new Date("2026-07-01T00:00:00Z"),
+  iconPath: null,
   minLikes: null,
   inUseCount: 0,
   ...over,
 });
 
 beforeEach(() => {
-  state = { rows: new Map(), recalcCount: 0, nextId: 100 };
+  state = { rows: new Map(), recalcCount: 0, nextId: 100, uploaded: [], removed: [] };
   const rowsOf = (type: MasterTypeParam) => {
     if (!state.rows.has(type)) state.rows.set(type, []);
     return state.rows.get(type)!;
@@ -66,12 +72,34 @@ beforeEach(() => {
       if (patch.minLikes !== undefined) r.minLikes = patch.minLikes;
       if (patch.isActive !== undefined) r.isActive = patch.isActive;
     },
+    setIconPath: async (type: MasterTypeParam, id: number, iconPath: string | null) => {
+      const r = rowsOf(type).find((x) => x.id === id);
+      if (r) r.iconPath = iconPath;
+    },
     recalcAllUserTiers: async () => {
       state.recalcCount += 1;
     },
   };
-  service = new AdminMasterService({ repo: repo as unknown as AdminMasterRepository });
+  const storage = {
+    upload: async (bucket: string, path: string) => {
+      state.uploaded.push({ bucket, path });
+      return path;
+    },
+    remove: async (_bucket: string, paths: string[]) => {
+      state.removed.push(...paths);
+    },
+    publicUrl: (bucket: string, path: string) => `https://cdn.test/${bucket}/${path}`,
+  };
+  // identity "processing" — the real resize/WebP path is covered by media-processing.test.ts
+  const media = { processImage: async (file: File) => file };
+  service = new AdminMasterService({
+    repo: repo as unknown as AdminMasterRepository,
+    storage: storage as unknown as AdminMasterServiceDeps["storage"],
+    media,
+  });
 });
+
+const iconFile = () => new File([new Uint8Array([1, 2, 3])], "icon.png", { type: "image/png" });
 
 const expectAppError = async (fn: () => Promise<unknown>, status: number, code: string) => {
   try {
@@ -249,5 +277,61 @@ describe("used flag", () => {
     const { data } = await service.list("units", undefined);
     expect(data.find((d) => d.id === 1)!.used).toBe(false);
     expect(data.find((d) => d.id === 2)!.used).toBe(true);
+  });
+});
+
+describe("icons", () => {
+  it("uploads under {type}/{id}/ and stores the path", async () => {
+    state.rows.set("categories", [row({ id: 7, name: "Thai" })]);
+    const res = await service.setIcon("categories", 7, iconFile());
+
+    expect(state.uploaded).toHaveLength(1);
+    expect(state.uploaded[0]!.bucket).toBe("master-icons");
+    expect(state.uploaded[0]!.path).toStartWith("categories/7/");
+    expect(state.rows.get("categories")![0]!.iconPath).toBe(state.uploaded[0]!.path);
+    expect(res.icon_url).toBe(`https://cdn.test/master-icons/${state.uploaded[0]!.path}`);
+    expect(state.removed).toEqual([]); // nothing to replace
+  });
+
+  it("replacing an icon deletes the previous object", async () => {
+    state.rows.set("equipment", [row({ id: 3, name: "Pot", iconPath: "equipment/3/old.webp" })]);
+    await service.setIcon("equipment", 3, iconFile());
+
+    expect(state.removed).toEqual(["equipment/3/old.webp"]);
+    expect(state.rows.get("equipment")![0]!.iconPath).toBe(state.uploaded[0]!.path);
+  });
+
+  it("delete clears the column and removes the object", async () => {
+    state.rows.set("units", [row({ id: 2, name: "ml", iconPath: "units/2/i.webp" })]);
+    await service.deleteIcon("units", 2);
+
+    expect(state.rows.get("units")![0]!.iconPath).toBeNull();
+    expect(state.removed).toEqual(["units/2/i.webp"]);
+  });
+
+  it("delete is a no-op when there is no icon", async () => {
+    state.rows.set("units", [row({ id: 2, name: "ml" })]);
+    await service.deleteIcon("units", 2);
+    expect(state.removed).toEqual([]);
+  });
+
+  it("404 ENTRY_NOT_FOUND on an unknown id", async () => {
+    await expectAppError(
+      () => service.setIcon("categories", 999, iconFile()),
+      404,
+      "ENTRY_NOT_FOUND",
+    );
+    await expectAppError(() => service.deleteIcon("categories", 999), 404, "ENTRY_NOT_FOUND");
+    expect(state.uploaded).toEqual([]);
+  });
+
+  it("list exposes icon_url, null when unset", async () => {
+    state.rows.set("tiers", [
+      row({ id: 1, name: "Bronze", minLikes: 0, iconPath: "tiers/1/b.webp" }),
+      row({ id: 2, name: "Silver", minLikes: 10 }),
+    ]);
+    const { data } = await service.list("tiers", undefined);
+    expect(data.find((d) => d.id === 1)!.icon_url).toBe("https://cdn.test/master-icons/tiers/1/b.webp");
+    expect(data.find((d) => d.id === 2)!.icon_url).toBeNull();
   });
 });

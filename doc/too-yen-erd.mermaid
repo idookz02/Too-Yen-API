@@ -16,6 +16,7 @@ erDiagram
         VARCHAR name UK
         INT min_likes UK "tier = highest with min_likes <= total likes"
         BOOLEAN is_active
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 
@@ -37,6 +38,7 @@ erDiagram
         BIGINT skill_level_id PK
         VARCHAR name UK
         BOOLEAN is_active "soft delete (ADR-003)"
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 
@@ -44,6 +46,7 @@ erDiagram
         BIGINT cooking_method_id PK
         VARCHAR name UK
         BOOLEAN is_active
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 
@@ -51,6 +54,7 @@ erDiagram
         BIGINT category_id PK
         VARCHAR name UK
         BOOLEAN is_active
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 
@@ -58,6 +62,7 @@ erDiagram
         BIGINT equipment_id PK
         VARCHAR name UK
         BOOLEAN is_active
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 
@@ -74,12 +79,14 @@ erDiagram
     ingredient {
         BIGINT ingredient_id PK
         VARCHAR name UK "grown from user autocomplete (ADR-001)"
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 
     unit {
         BIGINT unit_id PK
         VARCHAR name UK "grown from user autocomplete (ADR-007)"
+        VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at
     }
 

@@ -58,9 +58,15 @@ export const AdminMasterItemDTO = t.Object({
   used: t.Boolean({
     description: "Whether this entry is referenced by any recipe (users, for tiers) — in_use_count > 0",
   }),
+  icon_url: t.Union([t.String(), t.Null()], {
+    description: "Public URL of the entry's icon, or null (decision 2026-07-29)",
+  }),
   created_at: t.String({ format: "date-time" }),
   min_likes: t.Optional(t.Number()),
 });
+
+/** PUT /admin/master/{type}/{id}/icon — one image, replaces any existing icon. */
+export const MasterIconBodyDTO = t.Object({ file: t.File({ type: "image" }) });
 
 export const AdminMasterListDTO = t.Object({ data: t.Array(AdminMasterItemDTO) });
 

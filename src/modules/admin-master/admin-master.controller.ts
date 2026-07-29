@@ -7,6 +7,7 @@ import {
   AdminMasterListDTO,
   CreateMasterDTO,
   MasterEntryParams,
+  MasterIconBodyDTO,
   MasterTypeParams,
   MasterTypesResponseDTO,
   UpdateMasterDTO,
@@ -95,6 +96,42 @@ export const adminMasterController = new Elysia({ prefix: "/admin/master" })
         description:
           "Sets is_active (true = reactivate, false = soft delete). Idempotent. " +
           "Tier changes re-run recalc_user_tier (ADR-012).",
+      },
+    },
+  )
+
+  // PUT /admin/master/{type}/{id}/icon — upload/replace the entry icon
+  .put(
+    "/:type/:id/icon",
+    ({ params, body }) => adminMasterService.setIcon(params.type, params.id, body.file),
+    {
+      params: MasterEntryParams,
+      body: MasterIconBodyDTO,
+      response: { 200: AdminMasterItemDTO },
+      detail: {
+        tags: ["Admin"],
+        summary: "Upload entry icon",
+        description:
+          "One icon per entry; uploading again replaces it and deletes the old file. " +
+          "Compressed to WebP, 256 px long edge; input ≤ 5 MB → 400 FILE_TOO_LARGE.",
+      },
+    },
+  )
+
+  // DELETE /admin/master/{type}/{id}/icon — remove the icon
+  .delete(
+    "/:type/:id/icon",
+    async ({ params, set }) => {
+      await adminMasterService.deleteIcon(params.type, params.id);
+      set.status = 204;
+    },
+    {
+      params: MasterEntryParams,
+      response: { 204: t.Void() },
+      detail: {
+        tags: ["Admin"],
+        summary: "Delete entry icon",
+        description: "Clears icon_path and removes the stored file. Idempotent.",
       },
     },
   )

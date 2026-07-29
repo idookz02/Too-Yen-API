@@ -36,6 +36,7 @@ export const IMAGE_PRESETS = {
   recipeMedia: 1600,
   stepImage: 1280,
   commentImage: 1280,
+  masterIcon: 256, // dropdown/chip icons render at 24–64 px (decision 2026-07-29)
 } as const;
 export type ImagePreset = keyof typeof IMAGE_PRESETS;
 
