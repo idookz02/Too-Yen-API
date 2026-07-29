@@ -96,6 +96,7 @@ erDiagram
         BIGINT recipe_id FK "ON DELETE CASCADE"
         INT step_number "UK with recipe_id"
         TEXT instruction
+        INT duration_minutes "nullable, optional per-step time"
         VARCHAR image_path "nullable, Supabase object path (ADR-009)"
     }
 

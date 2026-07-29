@@ -515,6 +515,7 @@ export class RecipesService {
       steps: parts.steps.map((s) => ({
         step_number: s.stepNumber,
         instruction: s.instruction,
+        duration_minutes: s.durationMinutes,
         image_url: s.imagePath
           ? this.storage.publicUrl(BUCKETS.recipeMedia, s.imagePath)
           : null,

@@ -161,6 +161,7 @@ FK behavior: recipe_id CASCADE; cooking_method_id RESTRICT
 | recipe_id | BIGINT | NO | FK → recipe | Recipe |
 | step_number | INT | NO | UK* | Sequential step number |
 | instruction | TEXT | NO | | Step instruction |
+| duration_minutes | INT | YES | | Optional time for this step, in minutes; independent of recipe.cook_time_minutes |
 | image_path | VARCHAR(500) | YES | | One image per step, Supabase object path (ADR-009) |
 
 Constraints: *UNIQUE(recipe_id, step_number)

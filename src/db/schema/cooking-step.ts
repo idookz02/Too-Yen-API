@@ -22,6 +22,8 @@ export const cookingStep = pgTable(
     stepNumber: integer("step_number").notNull(),
     instruction: text("instruction").notNull(),
     imagePath: varchar("image_path", { length: 500 }), // Supabase object path (ADR-009)
+    // optional per-step time; independent of recipe.cook_time_minutes (ADR-011)
+    durationMinutes: integer("duration_minutes"),
   },
   (t) => [
     unique("cooking_step_recipe_id_step_number_key").on(

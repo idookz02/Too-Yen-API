@@ -52,7 +52,11 @@ export type IngredientInput = {
 };
 /** id-first (dropdown) or name (new → find-or-created); id wins, at least one. */
 export type EquipmentInput = { equipment_id?: number; name?: string };
-export type StepInput = { step_number: number; instruction: string };
+export type StepInput = {
+  step_number: number;
+  instruction: string;
+  duration_minutes?: number;
+};
 
 /** Counts + field presence used by the publish/integrity checks. */
 export type Completeness = {
@@ -273,6 +277,7 @@ export class RecipesRepository {
       .select({
         stepNumber: cookingStep.stepNumber,
         instruction: cookingStep.instruction,
+        durationMinutes: cookingStep.durationMinutes,
         imagePath: cookingStep.imagePath,
       })
       .from(cookingStep)
@@ -508,6 +513,7 @@ export class RecipesRepository {
         recipeId,
         stepNumber: s.step_number,
         instruction: s.instruction,
+        durationMinutes: s.duration_minutes ?? null,
         imagePath: imageByStep.get(s.step_number) ?? null,
       });
     }

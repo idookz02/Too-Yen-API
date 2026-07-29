@@ -70,6 +70,10 @@ const EquipmentInputDTO = t.Object({
 const StepInputDTO = t.Object({
   step_number: t.Integer({ minimum: 1 }),
   instruction: t.String({ minLength: 1 }),
+  /** Optional time for this step, in minutes (decision 2026-07-29). Never gates
+   *  publish and is independent of the recipe-level `cook_time_minutes`.
+   *  Omitting it on a PATCH clears it — `steps` is a full replace. */
+  duration_minutes: t.Optional(t.Integer({ minimum: 1, examples: [10] })),
   /** Multipart: name of the file part holding this step's image (decision
    *  2026-07-15, replaces the positional `step_image_{n}` key). Reserved names
    *  (data/cover/video/publish) are rejected in the service. */
@@ -137,8 +141,8 @@ export const MultipartRecipeBodyDTO = t.Object(
                   { name: "Galangal", amount: 2, unit_name: "slice" },
                 ],
                 steps: [
-                  { step_number: 1, instruction: "Boil the water", image_field: "step_img_1" },
-                  { step_number: 2, instruction: "Add the shrimp", image_field: "step_img_2" },
+                  { step_number: 1, instruction: "Boil the water", duration_minutes: 5, image_field: "step_img_1" },
+                  { step_number: 2, instruction: "Add the shrimp", duration_minutes: 3, image_field: "step_img_2" },
                 ],
               },
               null,
@@ -243,6 +247,7 @@ export const RecipeDetailDTO = t.Composite([
       t.Object({
         step_number: t.Number(),
         instruction: t.String(),
+        duration_minutes: NullableNumber,
         image_url: NullableString,
       }),
     ),

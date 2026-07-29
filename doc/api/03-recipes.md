@@ -7,6 +7,8 @@ References: home-menu.md, create-new-recipe.md, post-detail.md | Auth: Bearer
 > - **Integrity guard:** mutations on a *published* recipe must not break the publish checklist — `PATCH` that empties a required set, or deleting the cover image, returns `400 INCOMPLETE_RECIPE` with `details[]`. To gut a post, switch it to `private` first.
 > - **/publish is draft-only** — re-publishing a `private` post goes through `PATCH /visibility` (which re-validates completeness); publishing an already-published post → `400 INVALID_STATUS`.
 > - Replacing `steps` preserves existing step images by `step_number`; images of removed steps are deleted from storage.
+>
+> **Decision (2026-07-29):** each step takes an optional `duration_minutes` (integer ≥ 1). It never gates publish and is independent of the recipe-level `cook_time_minutes` — no auto-sum. Since `steps` is a full replace, omitting it on a `PATCH` clears the stored value (unlike step images, which are preserved by `step_number`).
 > - **Upload compression:** media images → WebP 1600px, step images → WebP 1280px; videos → 720p H.264 via the bundled ffmpeg (`ffmpeg-static`, no host install — see doc/api/README.md). Caps: image ≤ 5 MB, video ≤ 50 MB → `400 FILE_TOO_LARGE`.
 
 ## GET /recipes — Home feed
@@ -41,7 +43,7 @@ Response `200`: card fields above, plus:
   "category": { "id": 3, "name": "Thai" },
   "equipment": [ { "id": 1, "name": "Pot" } ],
   "ingredients": [ { "ingredient_id": 5, "name": "Shrimp", "amount": 300, "unit": { "id": 2, "name": "gram" }, "sort_order": 1 } ],
-  "steps": [ { "step_number": 1, "instruction": "Boil the water...", "image_url": "..." } ],
+  "steps": [ { "step_number": 1, "instruction": "Boil the water...", "duration_minutes": 5, "image_url": "..." } ],
   "media": [ { "media_id": 1, "type": "image", "url": "...", "is_cover": true, "sort_order": 0 },
              { "media_id": 2, "type": "video", "url": "...", "is_cover": false } ] }
 ```
@@ -70,7 +72,7 @@ Form fields:
     { "ingredient_id": 5, "amount": 300, "unit_id": 2 },
     { "name": "Galangal", "amount": 2, "unit_name": "slice" }
   ],
-  "steps": [ { "step_number": 1, "instruction": "...", "image_field": "s1" } ] }
+  "steps": [ { "step_number": 1, "instruction": "...", "duration_minutes": 5, "image_field": "s1" } ] }
 ```
 
 - `equipment[]` / `ingredients[]` — id-first for the dropdown UI (decision 2026-07-15). Each entry: send the `*_id` (picked from the master dropdown) **or** a `name` (a new free-text name → find-or-created into the master, case-insensitive dedupe). At least one is required; if both are sent the id wins. A not-found id → `400 VALIDATION_ERROR`; a soft-deleted id is reactivated and used (ADR-003).

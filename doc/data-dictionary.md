@@ -149,6 +149,7 @@ FK behavior: recipe_id CASCADE; cooking_method_id RESTRICT
 | recipe_id | BIGINT | NO | FK → recipe | สูตร / Recipe |
 | step_number | INT | NO | UK* | ลำดับขั้นตอน / Sequential step number |
 | instruction | TEXT | NO | | รายละเอียดขั้นตอน / Step instruction |
+| duration_minutes | INT | YES | | เวลาของขั้นตอนนี้ (นาที) ไม่บังคับ แยกจาก recipe.cook_time_minutes / Optional per-step time in minutes |
 | image_path | VARCHAR(500) | YES | | รูปประกอบ 1 รูปต่อ step, Supabase object path / Step image (ADR-009) |
 
 Constraints: *UNIQUE(recipe_id, step_number)
