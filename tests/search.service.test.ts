@@ -5,9 +5,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { RECENT_SEARCH_LIMIT, SearchService } from "../src/modules/search/services/search.service";
 import { AppError } from "../src/shared/utils/errors";
+import { escapeLike } from "../src/modules/search/repositories/search.repository";
 import type {
   MatchCardRow,
   MatchInput,
+  SearchCardRow,
   SearchFilters,
   SearchRepository,
 } from "../src/modules/search/repositories/search.repository";
@@ -30,6 +32,18 @@ const cardRow = (over: Partial<CardRow> = {}): CardRow => ({
   ...over,
 });
 
+/** /search/recipes rows carry the per-criterion counters the service scores. */
+const searchRow = (over: Partial<SearchCardRow> = {}): SearchCardRow => ({
+  ...cardRow(),
+  qMatched: 0,
+  ingMatched: 0,
+  eqMatched: 0,
+  skillMatched: 0,
+  categoryMatched: 0,
+  cookTimeMatched: 0,
+  ...over,
+});
+
 type State = {
   capturedFilters: SearchFilters[];
   capturedSorts: string[];
@@ -39,7 +53,7 @@ type State = {
   recent: { keyword: string; searchedAt: Date }[];
   deleted: string[];
   autocompleteCalls: { q: string; limit: number }[];
-  rows: CardRow[];
+  rows: SearchCardRow[];
   matchRows: MatchCardRow[];
 };
 
@@ -103,12 +117,13 @@ beforeEach(() => {
 const user = { userId: 1, role: "user" };
 
 describe("search", () => {
-  it("parses CSV ids and passes every filter AND-combined", async () => {
+  it("parses CSV ids and passes every filter through", async () => {
     await service.search(
       {
         q: "tom yum",
         ingredient_ids: "5,8",
         equipment_ids: "1,4",
+        min_match: 50,
         max_cook_time: 30,
         skill_level_id: 1,
         category_id: 3,
@@ -119,6 +134,7 @@ describe("search", () => {
       q: "tom yum",
       ingredientIds: [5, 8],
       equipmentIds: [1, 4],
+      minMatch: 50,
       maxCookTime: 30,
       skillLevelId: 1,
       categoryId: 3,
@@ -136,14 +152,26 @@ describe("search", () => {
     expect(state.upserts).toHaveLength(0);
   });
 
-  it("defaults to relevance sort when q is present, newest otherwise", async () => {
+  it("defaults to match whenever any criterion is filled in, else newest", async () => {
+    await service.search({ ingredient_ids: "5", q: "tom yum" }, user);
+    await service.search({ equipment_ids: "1" }, user);
     await service.search({ q: "tom yum" }, user);
+    await service.search({ skill_level_id: 1 }, user);
+    await service.search({ max_cook_time: 30 }, user);
     await service.search({}, user);
-    await service.search({ q: "   " }, user); // blank q -> no keyword -> newest
-    expect(state.capturedSorts).toEqual(["relevance", "newest", "newest"]);
+    await service.search({ q: "   " }, user); // blank q -> no criterion -> newest
+    expect(state.capturedSorts).toEqual([
+      "match",
+      "match",
+      "match",
+      "match",
+      "match",
+      "newest",
+      "newest",
+    ]);
   });
 
-  it("an explicit sort always overrides the relevance default", async () => {
+  it("an explicit sort always overrides the default", async () => {
     await service.search({ q: "tom yum", sort: "most_liked" }, user);
     expect(state.capturedSorts).toEqual(["most_liked"]);
   });
@@ -158,13 +186,80 @@ describe("search", () => {
     expect(res.data).toEqual([]);
     expect(res.pagination.total).toBe(0);
 
-    state.rows = [cardRow()];
+    state.rows = [searchRow()];
     const res2 = await service.search({}, user);
     expect(res2.data[0]).toMatchObject({
       recipe_id: 1,
       liked_by_me: true,
       is_owner: false,
       cover_image_url: "https://cdn.test/recipe-media/1/cover.webp",
+    });
+  });
+
+  // ===== query-coverage scoring (2026-07-29, soft criteria amendment) =====
+
+  it("pools ingredient + equipment ids into the single items field", async () => {
+    state.rows = [searchRow({ ingMatched: 1, eqMatched: 1 })];
+    const res = await service.search(
+      { ingredient_ids: "5,8,12", equipment_ids: "1" },
+      user,
+    );
+    expect(res.data[0]).toMatchObject({
+      ingredient_match: { matched: 1, total: 3, pct: 33 },
+      equipment_match: { matched: 1, total: 1, pct: 100 },
+      criteria_match: { items: 50, q: null, skill_level: null, category: null, cook_time: null },
+      match_pct: 50, // 2 of the 4 ids — NOT the 67% a per-dimension average gives
+    });
+  });
+
+  it("weighs each filled-in FIELD equally, so a long id list can't drown out q", async () => {
+    state.rows = [searchRow({ qMatched: 2, ingMatched: 1, skillMatched: 0 })];
+    const res = await service.search(
+      { q: "tom yum", ingredient_ids: "1,2,3,4,5,6,7,8,9,10", skill_level_id: 2 },
+      user,
+    );
+    expect(res.data[0]).toMatchObject({
+      // q 2/2 = 100, items 1/10 = 10, skill 0 -> (100 + 10 + 0) / 3
+      criteria_match: { q: 100, items: 10, skill_level: 0 },
+      match_pct: 37,
+    });
+  });
+
+  it("scores q as the share of tokens that matched", async () => {
+    state.rows = [searchRow({ qMatched: 1 })];
+    const res = await service.search({ q: "tom yum goong" }, user);
+    expect(res.data[0]).toMatchObject({
+      criteria_match: { q: 33 },
+      match_pct: 33, // q is the only field filled in
+    });
+  });
+
+  it("scores the single-value criteria 100 or 0", async () => {
+    state.rows = [searchRow({ skillMatched: 1, categoryMatched: 0, cookTimeMatched: 1 })];
+    const res = await service.search(
+      { skill_level_id: 1, category_id: 3, max_cook_time: 30 },
+      user,
+    );
+    expect(res.data[0]).toMatchObject({
+      criteria_match: { skill_level: 100, category: 0, cook_time: 100, q: null, items: null },
+      match_pct: 67,
+    });
+  });
+
+  it("every score is null when no criterion was sent at all", async () => {
+    state.rows = [searchRow()];
+    const res = await service.search({}, user);
+    expect(res.data[0]).toMatchObject({
+      criteria_match: {
+        q: null,
+        items: null,
+        skill_level: null,
+        category: null,
+        cook_time: null,
+      },
+      ingredient_match: null,
+      equipment_match: null,
+      match_pct: null,
     });
   });
 });
@@ -276,7 +371,7 @@ describe("searchByImage (one-shot photo search)", () => {
     });
 
   it("keyword hits come first, then deduped pantry matches with pct", async () => {
-    state.rows = [cardRow({ recipeId: 1 })];
+    state.rows = [searchRow({ recipeId: 1 })];
     state.matchRows = [
       { ...cardRow({ recipeId: 1 }), ingMatched: 1, ingTotal: 1, eqMatched: 0, eqTotal: 0 }, // dup
       { ...cardRow({ recipeId: 2 }), ingMatched: 1, ingTotal: 4, eqMatched: 0, eqTotal: 0 },
@@ -292,8 +387,10 @@ describe("searchByImage (one-shot photo search)", () => {
     const res = await service.searchByImage(png(), user);
     expect(res.analysis.dish_name).toEqual({ th: "ต้มยำกุ้ง", en: "Tom Yum Goong" });
     expect(res.analysis.ingredients_matched).toEqual([{ ingredient_id: 5, name: "Shrimp" }]);
-    // searched with the Thai dish name, relevance-ranked
+    // searched with the Thai dish name, relevance-ranked, keyword kept strict
+    // so "match_pct: 100" below stays honest (soft-criteria amendment 2026-07-29)
     expect(state.capturedFilters[0]!.q).toBe("ต้มยำกุ้ง");
+    expect(state.capturedFilters[0]!.strictKeyword).toBe(true);
     expect(state.capturedSorts[0]).toBe("relevance");
     // pantry match used only the ingredient that exists in the DB
     expect(state.capturedMatch[0]!.ingredientIds).toEqual([5]);
@@ -415,5 +512,19 @@ describe("autocomplete", () => {
     const res = await service.autocompleteEquipment({ q: "  wo " });
     expect(state.autocompleteCalls[0]).toEqual({ q: "wo", limit: 10 });
     expect(res.data).toEqual([{ equipment_id: 7, name: "Wok" }]);
+  });
+});
+
+describe("escapeLike", () => {
+  it("turns LIKE metacharacters into literals", () => {
+    // without this, "50%" matches every row and "_" matches any character
+    expect(escapeLike("50%")).toBe("50\\%");
+    expect(escapeLike("a_b")).toBe("a\\_b");
+    expect(escapeLike("back\\slash")).toBe("back\\\\slash");
+  });
+
+  it("leaves ordinary text — Thai included — untouched", () => {
+    expect(escapeLike("ต้มยำ กุ้ง")).toBe("ต้มยำ กุ้ง");
+    expect(escapeLike("Shrimp")).toBe("Shrimp");
   });
 });

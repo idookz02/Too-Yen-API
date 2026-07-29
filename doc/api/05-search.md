@@ -2,25 +2,56 @@
 
 References: home-menu.md M5, advanced-search.md | Auth: Bearer | Searches published posts only
 
-> **Implementation decisions (2026-07-10):** `equipment_ids` = **ANY** of the listed equipment (ingredients stay ALL per ADR-001); `GET /search/recent` returns the **10 latest** keywords; `q` is trimmed before matching/saving (blank q is not saved); `DELETE /search/recent/{keyword}` is idempotent (204 even if absent); autocomplete `limit` defaults to 10, max 20.
+> **Implementation decisions (2026-07-10):** `GET /search/recent` returns the **10 latest** keywords; `q` is trimmed before matching/saving (blank q is not saved); `DELETE /search/recent/{keyword}` is idempotent (204 even if absent); autocomplete `limit` defaults to 10, max 20.
+>
+> **Amended 2026-07-29 (autocomplete):** `/ingredients`, `/units` and `/equipment` match on **substring** instead of prefix (prefix hits still rank first), and `%`/`_` typed by the user are escaped to literals everywhere a keyword reaches LIKE.
+>
+> **Amended 2026-07-29:** on `/search/recipes` **every criterion is soft** — nothing is required, one filled-in field is enough to search with, and filling in more never removes results; how well a recipe fits comes back as `match_pct` instead. Supersedes the ALL semantics of ADR-001 and the AND-combination of AC 4.
 
 ## GET /search/recipes
 
-Keyword + advanced filters in a single endpoint — all filters combine with AND (AC 4)
+Keyword + advanced filters in a single endpoint. **No filter is required and no filter is exclusive** (2026-07-29): send just `q`, or just `skill_level_id`, or just one equipment id — whatever the user actually filled in. Adding a second field never shrinks the result set, it only re-ranks it, so `?q=ต้มยำ&skill_level_id=1` still returns the ต้มยำ recipes that aren't beginner-level — lower down, with a lower `match_pct`.
+
+The only cutoff: a recipe must satisfy **at least one** filled-in criterion (`match_pct > 0`), otherwise searching would return the whole feed. Sending no criteria at all is exactly the feed, with `match_pct: null`.
 
 Query params (all optional):
 
 | Param | Example | Meaning |
 |-------|---------|---------|
-| q | `tom yum` | keyword — automatically saved to recent searches. **[Expanded 2026-07-10]** matches recipe name, description, **ingredient names, author display name, category/cooking-method/equipment names, and step instructions** (ILIKE substring — FTS can't tokenize Thai). Multi-word: each whitespace-separated token must match somewhere (AND). When `sort` is omitted and `q` is present, results are **relevance-ranked** (name > ingredients > author > master names > description > steps); `sort=relevance` is also accepted explicitly |
-| ingredient_ids | `5,8` | recipe must contain ALL listed ingredients (ADR-001) |
+| q | `tom yum` | keyword — automatically saved to recent searches. **[Expanded 2026-07-10]** matches recipe name, description, **ingredient names, author display name, category/cooking-method/equipment names, and step instructions** (ILIKE substring — FTS can't tokenize Thai). Multi-word: each whitespace-separated token is scored separately (**no longer AND**, 2026-07-29) |
+| ingredient_ids | `5,8` | pooled with `equipment_ids` into the single `items` field |
+| equipment_ids | `1,4` | pooled with `ingredient_ids` into the single `items` field |
+| min_match | `50` | floor on `match_pct` (0–100) |
 | max_cook_time | `30` | cook_time_minutes ≤ value (range filter, ADR-011) |
-| equipment_ids | `1,4` | uses the listed equipment |
 | skill_level_id | `1` | skill level |
 | category_id | `3` | category |
-| sort, page, limit | | same as feed |
+| sort | `match` | `match` \| `relevance` \| `newest` \| `most_liked` \| `most_favorited`. Omitted = **match** as soon as any criterion is filled in, **newest** otherwise. `match` tie-breaks on keyword relevance (name > ingredients > author > master names > description > steps) then `published_at` desc |
+| page, limit | | same as feed |
 
-Response `200`: paginated recipe cards (same shape as 03-recipes) — no matches returns `data: []` so the frontend shows the no-result message (AC 6)
+**Match percentage — query coverage, one weight per field.** Each *field* the caller filled in counts once, so a ten-item ingredient list can't drown out the keyword:
+
+| Field | Score |
+|---|---|
+| `q` | matched tokens ÷ tokens typed (`"ต้มยำ กุ้ง"` matching only "กุ้ง" → 50) |
+| `items` | (ingredient ids matched + equipment ids matched) ÷ ids sent — **both lists pooled into one field** |
+| `skill_level` | 100 or 0 |
+| `category` | 100 or 0 |
+| `cook_time` | 100 when `cook_time_minutes ≤ max_cook_time`, else 0 (a null cook time scores 0) |
+
+`match_pct` = arithmetic mean of the fields that were filled in, rounded once at the end. Example — `q=tom yum` + 10 `ingredient_ids` + `skill_level_id`, on a recipe matching the whole keyword and 1 ingredient but the wrong skill: `(100 + 10 + 0) / 3` → **37**.
+
+> Note the deliberate contrast with `/search/match` below, which measures **recipe** coverage (matched ÷ what the recipe needs). Filter search asks "how much of my query does this recipe satisfy"; pantry match asks "how much of this recipe can I actually cook".
+
+Response `200`: paginated recipe cards (same shape as 03-recipes), each extended with:
+
+```json
+{ "criteria_match": { "q": 100, "items": 10, "skill_level": 0, "category": null, "cook_time": null },
+  "ingredient_match": { "matched": 1, "total": 10, "pct": 10 },
+  "equipment_match": null,
+  "match_pct": 37 }
+```
+
+`criteria_match` explains *why* a card is in the results (and which box it missed) — each field is `null` when the caller left it blank. `ingredient_match` / `equipment_match` break the `items` field down per list, `null` when that list wasn't sent. `match_pct` is `null` only when no criterion was sent at all. No matches still returns `data: []` so the frontend shows the no-result message (AC 6).
 
 ## GET /search/match — pantry match (added 2026-07-10)
 
@@ -45,7 +76,7 @@ Response `200`: recipe cards (03-recipes shape) each extended with:
 
 One-shot: upload a food photo, get matching recipes. `multipart/form-data` with a single `image` file (compressed server-side before analysis). GPT-4o-mini identifies the dish + ingredients + cooking equipment (Thai/English); the results feed the existing search:
 
-- **dish recognized** → keyword search on the dish name, relevance-ranked → cards tagged `matched_by: "dish"`
+- **dish recognized** → keyword search on the dish name, relevance-ranked → cards tagged `matched_by: "dish"`. This one call keeps the pre-2026-07-29 **hard AND** on the keyword (every token must match): a photo search has to find *that dish*, not every recipe sharing a word with its name — which is also what keeps `match_pct: 100` on these cards honest
 - **detected ingredients/equipment that exist in our `ingredient` / `master_equipment` tables** → pantry match on both dimensions → cards tagged `matched_by: "ingredients"`
 - merged (keyword first, deduped), max 20
 
@@ -77,4 +108,10 @@ Ops notes: requires `OPENAI_API_KEY` (absent → `503 FEATURE_DISABLED`); upstre
 
 - **GET /ingredients?q=shr&limit=10** → `200 { "data": [ { "ingredient_id": 5, "name": "Shrimp" } ] }`
 - **GET /units?q=tb&limit=10** → `200 { "data": [ { "unit_id": 2, "name": "tbsp" } ] }`
-- **GET /equipment?q=wo&limit=10** → `200 { "data": [ { "equipment_id": 7, "name": "Wok" } ] }`
+- **GET /equipment?q=an&limit=10** → `200 { "data": [ { "equipment_id": 3, "name": "Pan" }, { "equipment_id": 8, "name": "Frying Pan" } ] }`
+
+Matching (**amended 2026-07-29** — was prefix-only): case-insensitive **substring** ILIKE on active names (`is_active = true`, soft-deleted hidden), so `?q=an` reaches "Frying Pan" and "Saucepan", not just names starting with "an". Names that *do* start with `q` are listed first, then the rest, each group A→Z — `?q=pa` → `Pan, Frying Pan, Saucepan, Spatula`.
+
+`%` and `_` typed into `q` are matched **literally** (escaped before hitting LIKE), so `?q=%` returns nothing rather than every row. `limit` defaults to 10, max 20; a blank/omitted `q` returns the first `limit` names A→Z.
+
+> Not indexed: `%q%` can't use a btree index, but these tables are tiny (77 ingredients / 20 units / 24 equipment as of 2026-07-29) so a seq scan wins. Revisit with a `pg_trgm` GIN index if they reach the tens of thousands.

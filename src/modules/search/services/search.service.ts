@@ -1,6 +1,7 @@
 import {
   searchRepository,
   type MatchCardRow,
+  type SearchCardRow,
   type SearchFilters,
   type SearchRepository,
 } from "../repositories/search.repository";
@@ -49,34 +50,110 @@ export class SearchService {
     this.media = deps.media ?? mediaProcessingService;
   }
 
-  // GET /search/recipes — keyword + advanced filters, AND-combined (AC 4)
+  /**
+   * GET /search/recipes — every criterion is soft (amended 2026-07-29): one
+   * filled-in field is enough to search with, and filling in more never
+   * removes results, it only moves the percentage. Each field the caller
+   * filled in weighs the same in match_pct.
+   */
   async search(query: SearchQueryInput, user: CurrentUser) {
     const { page, limit, offset } = parsePagination(query);
     const q = query.q?.trim();
+    const ingredientIds = parseCsvIds(query.ingredient_ids);
+    const equipmentIds = parseCsvIds(query.equipment_ids);
     const filters: SearchFilters = {
       q: q || undefined,
-      ingredientIds: parseCsvIds(query.ingredient_ids),
-      equipmentIds: parseCsvIds(query.equipment_ids),
+      ingredientIds,
+      equipmentIds,
       maxCookTime: query.max_cook_time,
       skillLevelId: query.skill_level_id,
       categoryId: query.category_id,
+      minMatch: query.min_match,
     };
 
     // a real keyword is saved to recent searches automatically (AC M5)
     if (q) await this.repo.upsertRecent(user.userId, q);
 
-    // omitted sort: relevance-first when searching by keyword (decision 2026-07-10)
-    const sort = query.sort ?? (q ? "relevance" : "newest");
+    // omitted sort: best match first as soon as anything was filled in
+    const asked = this.criteriaAsked(filters);
+    const sort = query.sort ?? (asked.fields > 0 ? "match" : "newest");
     const [rows, total] = await Promise.all([
       this.repo.searchCards(filters, { sort, limit, offset }, user.userId),
       this.repo.countSearch(filters),
     ]);
     return paginated(
-      rows.map((r) => mapRecipeCard(r, user.userId, (b, p) => this.storage.publicUrl(b, p))),
+      rows.map((r) => this.mapSearchCard(r, user, asked)),
       page,
       limit,
       total,
     );
+  }
+
+  /** How much of each field the caller filled in — the denominators for the %. */
+  private criteriaAsked(filters: SearchFilters) {
+    const tokens = filters.q ? filters.q.split(/\s+/).filter(Boolean).length : 0;
+    const ing = filters.ingredientIds.length;
+    const eq = filters.equipmentIds.length;
+    const fields =
+      (tokens > 0 ? 1 : 0) +
+      (ing + eq > 0 ? 1 : 0) +
+      (filters.maxCookTime != null ? 1 : 0) +
+      (filters.skillLevelId != null ? 1 : 0) +
+      (filters.categoryId != null ? 1 : 0);
+    return {
+      tokens,
+      ing,
+      eq,
+      cookTime: filters.maxCookTime != null,
+      skill: filters.skillLevelId != null,
+      category: filters.categoryId != null,
+      fields,
+    };
+  }
+
+  /**
+   * Coverage of what the caller asked for. Per field: matched ÷ asked (or
+   * 100/0 for the single-value ones); overall: the mean of the fields that
+   * were filled in, so 10 ingredients still count as one field, same as q.
+   */
+  private mapSearchCard(
+    row: SearchCardRow,
+    user: CurrentUser,
+    asked: ReturnType<SearchService["criteriaAsked"]>,
+  ) {
+    const pct = (matched: number, total: number) => (100 * matched) / total;
+    const stat = (matched: number, total: number) => ({
+      matched,
+      total,
+      pct: Math.round(pct(matched, total)),
+    });
+    const items = asked.ing + asked.eq;
+    // raw (unrounded) so the mean matches the SQL expression min_match and the
+    // "match" sort use — rounding happens once, on the way out
+    const raw = {
+      q: asked.tokens > 0 ? pct(row.qMatched, asked.tokens) : null,
+      items: items > 0 ? pct(row.ingMatched + row.eqMatched, items) : null,
+      skill_level: asked.skill ? 100 * row.skillMatched : null,
+      category: asked.category ? 100 * row.categoryMatched : null,
+      cook_time: asked.cookTime ? 100 * row.cookTimeMatched : null,
+    };
+    const filled = Object.values(raw).filter((p): p is number => p !== null);
+    const round = (p: number | null) => (p === null ? null : Math.round(p));
+    return {
+      ...mapRecipeCard(row, user.userId, (b, p) => this.storage.publicUrl(b, p)),
+      criteria_match: {
+        q: round(raw.q),
+        items: round(raw.items),
+        skill_level: round(raw.skill_level),
+        category: round(raw.category),
+        cook_time: round(raw.cook_time),
+      },
+      ingredient_match: asked.ing > 0 ? stat(row.ingMatched, asked.ing) : null,
+      equipment_match: asked.eq > 0 ? stat(row.eqMatched, asked.eq) : null,
+      match_pct: filled.length
+        ? Math.round(filled.reduce((a, b) => a + b, 0) / filled.length)
+        : null,
+    };
   }
 
   /**
@@ -169,9 +246,12 @@ export class SearchService {
 
     // 1) dish-name keyword search (relevance-ranked)
     const dishQuery = analysis.dish?.th || analysis.dish?.en || undefined;
+    // strictKeyword keeps the pre-2026-07-29 hard AND on q: a photo search must
+    // find *this dish*, not every recipe sharing one word with its name — which
+    // is also what lets the cards below claim match_pct: 100 honestly
     const keywordRows = dishQuery
       ? await this.repo.searchCards(
-          { q: dishQuery, ingredientIds: [], equipmentIds: [] },
+          { q: dishQuery, ingredientIds: [], equipmentIds: [], strictKeyword: true },
           { sort: "relevance", limit: LIMIT, offset: 0 },
           user.userId,
         )

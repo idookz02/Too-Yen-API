@@ -2,7 +2,6 @@ import { Elysia, t } from "elysia";
 import { authPlugin } from "../../shared/plugins/auth.plugin";
 import { rateLimit } from "../../shared/plugins/rate-limit.plugin";
 import { searchService } from "./services/search.service";
-import { FeedResponseDTO } from "../recipes/dto/recipes.dto";
 import {
   AutocompleteQueryDTO,
   ByImageBodyDTO,
@@ -14,6 +13,7 @@ import {
   RecentKeywordParams,
   RecentSearchResponseDTO,
   SearchQueryDTO,
+  SearchResponseDTO,
   UnitAutocompleteDTO,
 } from "./dto/search.dto";
 
@@ -57,13 +57,21 @@ export const searchController = new Elysia()
     ({ query, currentUser }) => searchService.search(query, currentUser),
     {
       query: SearchQueryDTO,
-      response: { 200: FeedResponseDTO },
+      response: { 200: SearchResponseDTO },
       detail: {
         tags: ["Search"],
         summary: "Search recipes",
         description:
-          "All filters AND-combined (AC 4). ingredient_ids = recipe contains ALL; " +
-          "equipment_ids = uses ANY. A non-empty q is saved to recent searches.",
+          "Every criterion is optional AND soft (amended 2026-07-29): fill in just a keyword, " +
+          "or just a skill level, or just an equipment id — adding more never removes results, " +
+          "it only moves the percentage. A recipe needs to satisfy at least one filled-in " +
+          "criterion (match_pct > 0). Scoring is query coverage, one weight per FIELD filled " +
+          "in: q = matched tokens ÷ tokens typed, items = (ingredient + equipment ids matched) " +
+          "÷ ids sent (both lists pooled into one field), skill_level / category / cook_time = " +
+          "100 or 0; match_pct = mean of those. criteria_match on each card shows the " +
+          "breakdown. /search/match measures recipe coverage instead. Optional min_match=0-100 " +
+          "floor. Omitted sort = match when anything was filled in, newest otherwise. " +
+          "A non-empty q is saved to recent searches.",
       },
     },
   )
@@ -123,9 +131,11 @@ export const searchController = new Elysia()
       tags: ["Search"],
       summary: "Ingredient autocomplete",
       description:
-        "Case-insensitive **prefix** match on active ingredient names (`is_active = true`, " +
-        "soft-deleted hidden), ordered by name. `limit` default 10, max 20. Blank/omitted `q` " +
-        "returns the first `limit` names. Bearer required. Example: `?q=shr` → `[{ ingredient_id: 5, name: \"Shrimp\" }]`.",
+        "Case-insensitive **substring** match on active ingredient names (`is_active = true`, " +
+        "soft-deleted hidden) — names that *start* with `q` are listed first, then the rest, " +
+        "each group A→Z. `%` and `_` in `q` are matched literally. `limit` default 10, max 20. " +
+        "Blank/omitted `q` returns the first `limit` names. Bearer required. " +
+        "Example: `?q=shr` → `[{ ingredient_id: 5, name: \"Shrimp\" }]`.",
     },
   })
 
@@ -137,9 +147,11 @@ export const searchController = new Elysia()
       tags: ["Search"],
       summary: "Unit autocomplete",
       description:
-        "Case-insensitive **prefix** match on active unit names (`is_active = true`, " +
-        "soft-deleted hidden), ordered by name. `limit` default 10, max 20. Blank/omitted `q` " +
-        "returns the first `limit` names. Bearer required. Example: `?q=tb` → `[{ unit_id: 2, name: \"tbsp\" }]`.",
+        "Case-insensitive **substring** match on active unit names (`is_active = true`, " +
+        "soft-deleted hidden) — names that *start* with `q` are listed first, then the rest, " +
+        "each group A→Z. `%` and `_` in `q` are matched literally. `limit` default 10, max 20. " +
+        "Blank/omitted `q` returns the first `limit` names. Bearer required. " +
+        "Example: `?q=tb` → `[{ unit_id: 2, name: \"tbsp\" }]`.",
     },
   })
 
@@ -151,8 +163,10 @@ export const searchController = new Elysia()
       tags: ["Search"],
       summary: "Equipment autocomplete",
       description:
-        "Case-insensitive **prefix** match on active equipment names (`is_active = true`, " +
-        "soft-deleted hidden), ordered by name. `limit` default 10, max 20. Blank/omitted `q` " +
-        "returns the first `limit` names. Bearer required. Example: `?q=wo` → `[{ equipment_id: 7, name: \"Wok\" }]`.",
+        "Case-insensitive **substring** match on active equipment names (`is_active = true`, " +
+        "soft-deleted hidden) — names that *start* with `q` are listed first, then the rest, " +
+        "each group A→Z. `%` and `_` in `q` are matched literally. `limit` default 10, max 20. " +
+        "Blank/omitted `q` returns the first `limit` names. Bearer required. " +
+        "Example: `?q=an` → `[{ equipment_id: 3, name: \"Pan\" }]`.",
     },
   });

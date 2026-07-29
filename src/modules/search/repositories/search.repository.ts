@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike, lte, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { db, type Executor } from "../../../db";
 import {
   ingredient,
@@ -23,12 +24,33 @@ export type SearchFilters = {
   maxCookTime?: number;
   skillLevelId?: number;
   categoryId?: number;
+  minMatch?: number;
+  /**
+   * Internal — not exposed as a query param. Keeps the pre-amendment hard AND
+   * on q for /search/by-image (decision 2026-07-29).
+   */
+  strictKeyword?: boolean;
 };
 
-/** "relevance" is the default when q is present (decision 2026-07-10). */
-export type SearchSort = RecipeSort | "relevance";
+/** "match" is the default whenever any criterion is filled in (2026-07-29). */
+export type SearchSort = RecipeSort | "relevance" | "match";
 
 const tokenize = (q?: string): string[] => q?.trim().split(/\s+/).filter(Boolean) ?? [];
+
+/**
+ * LIKE metacharacters typed by the user are literals, not wildcards — without
+ * this, searching "50%" matches every row and "_" matches any single character.
+ * Backslash is Postgres' default LIKE escape character; the pattern always
+ * travels as a bound parameter, so no string-literal quoting is involved.
+ */
+export const escapeLike = (raw: string): string =>
+  raw.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Substring pattern for a user-typed term: `%term%`, metacharacters escaped. */
+const contains = (raw: string): string => `%${escapeLike(raw)}%`;
+
+/** Prefix pattern for the same — used to rank prefix hits above inner hits. */
+const startsWith = (raw: string): string => `${escapeLike(raw)}%`;
 
 /**
  * One keyword token matched against every covered surface (decision
@@ -37,7 +59,7 @@ const tokenize = (q?: string): string[] => q?.trim().split(/\s+/).filter(Boolean
  * ILIKE substring — Postgres FTS can't tokenize Thai text.
  */
 const tokenCondition = (token: string): SQL => {
-  const p = `%${token}%`;
+  const p = contains(token);
   return sql`(
     ${recipe.recipeName} ilike ${p}
     or ${recipe.description} ilike ${p}
@@ -56,7 +78,7 @@ const tokenCondition = (token: string): SQL => {
 /** Weighted score for ORDER BY: name > ingredients > author > master > description > steps. */
 const relevanceScore = (tokens: string[]): SQL => {
   const anyToken = (perToken: (pattern: string) => SQL) =>
-    sql.join(tokens.map((t) => perToken(`%${t}%`)), sql` or `);
+    sql.join(tokens.map((t) => perToken(contains(t))), sql` or `);
   return sql`(
     (case when (${anyToken((p) => sql`${recipe.recipeName} ilike ${p}`)}) then 100 else 0 end)
     + (case when (${anyToken((p) => sql`exists (select 1 from recipe_ingredient ri join ingredient ing on ing.ingredient_id = ri.ingredient_id where ri.recipe_id = ${recipe.recipeId} and ing.name ilike ${p})`)}) then 50 else 0 end)
@@ -67,44 +89,114 @@ const relevanceScore = (tokens: string[]): SQL => {
   )`;
 };
 
-/** All filters AND-combined (AC 4); published posts only. */
+const idList = (ids: number[]) => sql.join(ids.map((i) => sql`${i}`), sql`, `);
+
+const ZERO = sql<number>`0`.mapWith(Number);
+const flag = (cond: SQL): SQL<number> =>
+  sql<number>`(case when ${cond} then 1 else 0 end)`.mapWith(Number);
+
+/** Per-row counters selected alongside the card; the service turns them into %. */
+export type SearchCounters = {
+  qMatched: SQL<number>;
+  ingMatched: SQL<number>;
+  eqMatched: SQL<number>;
+  skillMatched: SQL<number>;
+  categoryMatched: SQL<number>;
+  cookTimeMatched: SQL<number>;
+};
+
+export type SearchScoring = SearchCounters & {
+  /** Overall score for ORDER BY / min_match; null when nothing was filled in. */
+  matchPct: SQL | null;
+};
+
+/**
+ * Every criterion is SOFT (decision 2026-07-29 amendment): filling one field in
+ * is enough to search, and filling more never removes results — it only shifts
+ * the percentage. Each *field* the caller filled in weighs the same, so a long
+ * ingredient list can't drown out `q`:
+ *
+ *   q          → matched tokens ÷ tokens typed
+ *   items      → (ingredient + equipment ids matched) ÷ ids sent  (ONE pooled field)
+ *   skill/category/cook_time → 100 or 0
+ *   match_pct  → arithmetic mean of the fields that were filled in
+ *
+ * Coverage is measured against what the CALLER asked for, the opposite of
+ * /search/match, which stays recipe-coverage.
+ */
+function searchScoring(filters: SearchFilters): SearchScoring {
+  const { ingredientIds, equipmentIds } = filters;
+  const tokens = tokenize(filters.q);
+
+  const qMatched = tokens.length
+    ? sql<number>`(${sql.join(tokens.map((t) => flag(tokenCondition(t))), sql` + `)})`.mapWith(
+        Number,
+      )
+    : ZERO;
+  const ingMatched = ingredientIds.length
+    ? sql<number>`(select count(distinct ri.ingredient_id) from recipe_ingredient ri
+                   where ri.recipe_id = ${recipe.recipeId} and ri.ingredient_id in (${idList(ingredientIds)}))`.mapWith(
+        Number,
+      )
+    : ZERO;
+  const eqMatched = equipmentIds.length
+    ? sql<number>`(select count(distinct re.equipment_id) from recipe_equipment re
+                   where re.recipe_id = ${recipe.recipeId} and re.equipment_id in (${idList(equipmentIds)}))`.mapWith(
+        Number,
+      )
+    : ZERO;
+  // a null cook_time_minutes fails the comparison, so it scores 0 like any miss
+  const cookTimeMatched =
+    filters.maxCookTime != null ? flag(lte(recipe.cookTimeMinutes, filters.maxCookTime)) : ZERO;
+  const skillMatched =
+    filters.skillLevelId != null ? flag(eq(recipe.skillLevelId, filters.skillLevelId)) : ZERO;
+  const categoryMatched =
+    filters.categoryId != null ? flag(eq(recipe.categoryId, filters.categoryId)) : ZERO;
+
+  const itemsAsked = ingredientIds.length + equipmentIds.length;
+  const fieldPcts: SQL[] = [];
+  if (tokens.length) fieldPcts.push(sql`(100.0 * (${qMatched}) / ${tokens.length})`);
+  if (itemsAsked > 0) {
+    fieldPcts.push(sql`(100.0 * ((${ingMatched}) + (${eqMatched})) / ${itemsAsked})`);
+  }
+  if (filters.maxCookTime != null) fieldPcts.push(sql`(100.0 * (${cookTimeMatched}))`);
+  if (filters.skillLevelId != null) fieldPcts.push(sql`(100.0 * (${skillMatched}))`);
+  if (filters.categoryId != null) fieldPcts.push(sql`(100.0 * (${categoryMatched}))`);
+
+  const matchPct = fieldPcts.length
+    ? sql`((${sql.join(fieldPcts, sql` + `)}) / ${fieldPcts.length})`
+    : null;
+
+  return {
+    qMatched,
+    ingMatched,
+    eqMatched,
+    skillMatched,
+    categoryMatched,
+    cookTimeMatched,
+    matchPct,
+  };
+}
+
+/**
+ * Published posts only, plus one soft cutoff: a recipe has to satisfy at least
+ * one filled-in criterion (match_pct > 0), otherwise a search would return the
+ * whole feed. `strictKeyword` restores the pre-amendment hard AND on q — used
+ * by /search/by-image, which needs "actually this dish" rather than "shares a
+ * word with this dish".
+ */
 function buildConditions(filters: SearchFilters): SQL[] {
   const conditions: SQL[] = [eq(recipe.status, "published")];
 
-  // multi-word q: every token must match somewhere (decision 2026-07-10)
-  for (const token of tokenize(filters.q)) {
-    conditions.push(tokenCondition(token));
+  if (filters.strictKeyword) {
+    for (const token of tokenize(filters.q)) conditions.push(tokenCondition(token));
   }
-  if (filters.ingredientIds.length > 0) {
-    // ALL semantics (ADR-001): the recipe must contain every listed ingredient
-    const ids = sql.join(filters.ingredientIds.map((i) => sql`${i}`), sql`, `);
-    conditions.push(
-      sql`${recipe.recipeId} in (
-        select ri.recipe_id from recipe_ingredient ri
-        where ri.ingredient_id in (${ids})
-        group by ri.recipe_id
-        having count(distinct ri.ingredient_id) = ${filters.ingredientIds.length}
-      )`,
-    );
-  }
-  if (filters.equipmentIds.length > 0) {
-    // ANY semantics (decision 2026-07-10): uses at least one listed equipment
-    const ids = sql.join(filters.equipmentIds.map((i) => sql`${i}`), sql`, `);
-    conditions.push(
-      sql`exists (
-        select 1 from recipe_equipment re
-        where re.recipe_id = ${recipe.recipeId} and re.equipment_id in (${ids})
-      )`,
-    );
-  }
-  if (filters.maxCookTime != null) {
-    conditions.push(lte(recipe.cookTimeMinutes, filters.maxCookTime));
-  }
-  if (filters.skillLevelId != null) {
-    conditions.push(eq(recipe.skillLevelId, filters.skillLevelId));
-  }
-  if (filters.categoryId != null) {
-    conditions.push(eq(recipe.categoryId, filters.categoryId));
+  const s = searchScoring(filters);
+  if (s.matchPct) {
+    conditions.push(sql`(${s.matchPct}) > 0`);
+    if (filters.minMatch != null) {
+      conditions.push(sql`(${s.matchPct}) >= ${filters.minMatch}`);
+    }
   }
   return conditions;
 }
@@ -121,8 +213,6 @@ export type MatchCardRow = CardRow & {
   eqMatched: number;
   eqTotal: number;
 };
-
-const idList = (ids: number[]) => sql.join(ids.map((i) => sql`${i}`), sql`, `);
 
 /**
  * Pantry-match fragments (decision 2026-07-10): % is measured against the
@@ -157,7 +247,35 @@ function matchFragments(input: MatchInput) {
   return { ingMatched, ingTotal, eqMatched, eqTotal, overallPct, conditions };
 }
 
+/** Card + the raw per-criterion counters /search/recipes turns into percentages. */
+export type SearchCardRow = CardRow & {
+  qMatched: number;
+  ingMatched: number;
+  eqMatched: number;
+  skillMatched: number;
+  categoryMatched: number;
+  cookTimeMatched: number;
+};
+
 export class SearchRepository {
+  /**
+   * "match" needs a filled-in criterion to sort by and "relevance" needs
+   * tokens — either falls back to the next meaningful order rather than
+   * erroring. Equal match_pct is broken by keyword relevance when there is a
+   * keyword, then by recency.
+   */
+  private searchOrderBy(sort: SearchSort, tokens: string[], s: SearchScoring): SQL[] {
+    const relevanceThenNewest =
+      tokens.length > 0
+        ? [desc(relevanceScore(tokens)), desc(recipe.publishedAt)]
+        : SORT_ORDER.newest;
+    if (sort === "match" && s.matchPct) {
+      return [desc(s.matchPct), ...relevanceThenNewest];
+    }
+    if (sort === "relevance" || sort === "match") return relevanceThenNewest;
+    return SORT_ORDER[sort];
+  }
+
   // ===== pantry match (GET /search/match) =====
 
   async matchCards(
@@ -198,14 +316,20 @@ export class SearchRepository {
     opts: { sort: SearchSort; limit: number; offset: number },
     currentUserId: number,
     executor: Executor = db,
-  ): Promise<CardRow[]> {
+  ): Promise<SearchCardRow[]> {
     const tokens = tokenize(filters.q);
-    const orderBy =
-      opts.sort === "relevance" && tokens.length > 0
-        ? [desc(relevanceScore(tokens)), desc(recipe.publishedAt)]
-        : SORT_ORDER[opts.sort === "relevance" ? "newest" : opts.sort];
+    const s = searchScoring(filters);
+    const orderBy = this.searchOrderBy(opts.sort, tokens, s);
     return executor
-      .select(cardSelect(currentUserId))
+      .select({
+        ...cardSelect(currentUserId),
+        qMatched: s.qMatched,
+        ingMatched: s.ingMatched,
+        eqMatched: s.eqMatched,
+        skillMatched: s.skillMatched,
+        categoryMatched: s.categoryMatched,
+        cookTimeMatched: s.cookTimeMatched,
+      })
       .from(recipe)
       .innerJoin(users, eq(recipe.userId, users.userId))
       .leftJoin(masterTier, eq(users.tierId, masterTier.tierId))
@@ -271,7 +395,7 @@ export class SearchRepository {
       const partial = await executor
         .select({ ingredientId: ingredient.ingredientId, name: ingredient.name })
         .from(ingredient)
-        .where(ilike(ingredient.name, `%${name}%`))
+        .where(ilike(ingredient.name, contains(name)))
         .limit(1);
       if (partial[0]) return partial[0];
     }
@@ -295,21 +419,31 @@ export class SearchRepository {
       const partial = await executor
         .select({ equipmentId: masterEquipment.equipmentId, name: masterEquipment.name })
         .from(masterEquipment)
-        .where(and(eq(masterEquipment.isActive, true), ilike(masterEquipment.name, `%${name}%`)))
+        .where(and(eq(masterEquipment.isActive, true), ilike(masterEquipment.name, contains(name))))
         .limit(1);
       if (partial[0]) return partial[0];
     }
     return null;
   }
 
-  // ===== autocomplete (prefix ILIKE) =====
+  // ===== autocomplete (substring ILIKE, prefix hits ranked first) =====
+
+  /**
+   * "pa" finds both "Pan" and "Frying Pan" (2026-07-29 — was prefix-only), but
+   * the names that *start* with what was typed come first, which is what a
+   * type-ahead reader expects. A blank q matches everything and ranks flat.
+   */
+  private autocompleteOrder(column: PgColumn, q: string): SQL[] {
+    if (!q) return [asc(column)];
+    return [sql`(case when ${ilike(column, startsWith(q))} then 0 else 1 end)`, asc(column)];
+  }
 
   async autocompleteIngredients(q: string, limit: number, executor: Executor = db) {
     return executor
       .select({ ingredientId: ingredient.ingredientId, name: ingredient.name })
       .from(ingredient)
-      .where(and(ilike(ingredient.name, `${q}%`), eq(ingredient.isActive, true)))
-      .orderBy(asc(ingredient.name))
+      .where(and(ilike(ingredient.name, contains(q)), eq(ingredient.isActive, true)))
+      .orderBy(...this.autocompleteOrder(ingredient.name, q))
       .limit(limit);
   }
 
@@ -317,8 +451,8 @@ export class SearchRepository {
     return executor
       .select({ unitId: unit.unitId, name: unit.name })
       .from(unit)
-      .where(and(ilike(unit.name, `${q}%`), eq(unit.isActive, true)))
-      .orderBy(asc(unit.name))
+      .where(and(ilike(unit.name, contains(q)), eq(unit.isActive, true)))
+      .orderBy(...this.autocompleteOrder(unit.name, q))
       .limit(limit);
   }
 
@@ -326,8 +460,8 @@ export class SearchRepository {
     return executor
       .select({ equipmentId: masterEquipment.equipmentId, name: masterEquipment.name })
       .from(masterEquipment)
-      .where(and(ilike(masterEquipment.name, `${q}%`), eq(masterEquipment.isActive, true)))
-      .orderBy(asc(masterEquipment.name))
+      .where(and(ilike(masterEquipment.name, contains(q)), eq(masterEquipment.isActive, true)))
+      .orderBy(...this.autocompleteOrder(masterEquipment.name, q))
       .limit(limit);
   }
 }

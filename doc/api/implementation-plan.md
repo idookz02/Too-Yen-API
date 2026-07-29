@@ -82,10 +82,10 @@ tests/                  # bun:test per module
 
 ## Phase 6 — Module 5: Search (1 day)
 
-- `GET /search/recipes`: dynamic where — `q` (ILIKE on name/description), `ingredient_ids` must ALL match (group by + having count), `max_cook_time` ≤, equipment/skill/category; AND combination (AC 4)
+- `GET /search/recipes`: every criterion soft-scored into a `match_pct`, cutoff at > 0 (amended 2026-07-29, was AND-combined hard filters with ALL-match ingredients — see 05-search.md)
 - `q` present → upsert `recent_search` (`on conflict (user_id, keyword) do update searched_at`)
-- Recent list + delete-by-keyword; ingredient/unit autocomplete (`ILIKE prefix`, limit 10)
-- Tests: multi-ingredient AND semantics, recent-search dedupe
+- Recent list + delete-by-keyword; ingredient/unit/equipment autocomplete (`ILIKE` substring, prefix hits ranked first, limit 10)
+- Tests: per-field match scoring, LIKE-metacharacter escaping, recent-search dedupe
 
 ## Phase 7 — Module 6: Admin Master (1 day)
 
