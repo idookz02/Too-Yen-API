@@ -62,6 +62,17 @@ export const MatchQueryDTO = t.Composite([
     min_match: t.Optional(
       t.Numeric({ minimum: 0, maximum: 100, description: "Overall match_pct floor" }),
     ),
+    // narrowing criteria (added 2026-07-29) — HARD filters, unlike the soft ones
+    // on /search/recipes: they shrink the result set, they never move match_pct,
+    // which stays pure recipe coverage of the two pantry lists
+    q: t.Optional(
+      t.String({
+        description: "Keyword — every token must match (hard AND). Does not affect match_pct.",
+      }),
+    ),
+    max_cook_time: t.Optional(t.Numeric({ minimum: 1 })),
+    skill_level_id: t.Optional(t.Numeric({ minimum: 1 })),
+    category_id: t.Optional(t.Numeric({ minimum: 1 })),
   }),
 ]);
 export type MatchQueryInput = typeof MatchQueryDTO.static;

@@ -58,9 +58,12 @@ Response `200`: paginated recipe cards (same shape as 03-recipes), each extended
 Rank published recipes by how much of each recipe the caller's items cover — "what can I cook with what I have". At least one of the two lists is required (`400 VALIDATION_ERROR` otherwise).
 
 Query params: `ingredient_ids` (CSV), `equipment_ids` (CSV), `min_match` (0–100 floor on the overall pct), `page`, `limit`
+Narrowing criteria (**added 2026-07-29**): `q`, `max_cook_time`, `skill_level_id`, `category_id`
 
 - % per dimension = matched ÷ the **recipe's** total (a recipe needing 5 ingredients where you have 4 → 80%)
 - `match_pct` = average of the provided dimensions; results need ≥ 1 matched item, sorted `match_pct` desc then newest
+- the narrowing criteria are **hard filters** — they shrink the result set and never move `match_pct`. `q` matches with a hard AND (every token must hit, across the same surfaces as filter search); the three ids are equality / ceiling. Deliberate mirror image of `/search/recipes`, where the same criteria are *soft* and *scored*: pantry match's number has to keep meaning "how much of this recipe can I cook", so folding a skill-level hit into it would corrupt the one thing the endpoint is for
+- the two pantry lists stay required — `?q=` alone is still `400 VALIDATION_ERROR`, and a `q` sent here is **not** saved to recent searches (that is filter search's behaviour)
 
 Response `200`: recipe cards (03-recipes shape) each extended with:
 

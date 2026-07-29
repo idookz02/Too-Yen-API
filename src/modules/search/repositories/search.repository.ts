@@ -205,6 +205,15 @@ export type MatchInput = {
   ingredientIds: number[];
   equipmentIds: number[];
   minMatch?: number;
+  /**
+   * Narrowing criteria (added 2026-07-29). HARD filters — the opposite of the
+   * soft ones on /search/recipes: they only shrink the result set and never
+   * enter match_pct, which stays pure recipe coverage of the pantry lists.
+   */
+  q?: string;
+  maxCookTime?: number;
+  skillLevelId?: number;
+  categoryId?: number;
 };
 
 export type MatchCardRow = CardRow & {
@@ -218,6 +227,11 @@ export type MatchCardRow = CardRow & {
  * Pantry-match fragments (decision 2026-07-10): % is measured against the
  * RECIPE's needs — matched ÷ recipe total per dimension; overall = average of
  * the provided dimensions. Recipes qualify with ≥ 1 matched item.
+ *
+ * q / cook time / skill / category (2026-07-29) narrow that set as hard AND
+ * filters and stay out of the percentage: "of the recipes I can cook, show me
+ * only the quick beginner ones" — the ranking still answers how much of each
+ * recipe the pantry covers.
  */
 function matchFragments(input: MatchInput) {
   const useIng = input.ingredientIds.length > 0;
@@ -244,6 +258,16 @@ function matchFragments(input: MatchInput) {
   if (input.minMatch != null) {
     conditions.push(sql`(${overallPct}) >= ${input.minMatch}`);
   }
+  // hard narrowing criteria — every keyword token must match (like
+  // strictKeyword on /search/recipes), and each scalar is an equality/ceiling
+  for (const token of tokenize(input.q)) conditions.push(tokenCondition(token));
+  if (input.maxCookTime != null) {
+    conditions.push(lte(recipe.cookTimeMinutes, input.maxCookTime));
+  }
+  if (input.skillLevelId != null) {
+    conditions.push(eq(recipe.skillLevelId, input.skillLevelId));
+  }
+  if (input.categoryId != null) conditions.push(eq(recipe.categoryId, input.categoryId));
   return { ingMatched, ingTotal, eqMatched, eqTotal, overallPct, conditions };
 }
 
@@ -307,6 +331,8 @@ export class SearchRepository {
     const [row] = await executor
       .select({ total: sql<number>`count(*)`.mapWith(Number) })
       .from(recipe)
+      // author display_name is one of the q surfaces, so the join is required here too
+      .innerJoin(users, eq(recipe.userId, users.userId))
       .where(and(...f.conditions));
     return row?.total ?? 0;
   }

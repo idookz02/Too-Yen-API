@@ -316,7 +316,67 @@ describe("match (pantry search)", () => {
       ingredientIds: [5, 8],
       equipmentIds: [1],
       minMatch: 50,
+      q: undefined,
+      maxCookTime: undefined,
+      skillLevelId: undefined,
+      categoryId: undefined,
     });
+  });
+
+  it("passes the narrowing criteria through, blank q collapsing to undefined", async () => {
+    await service.match(
+      {
+        ingredient_ids: "5",
+        q: "  tom yum  ",
+        max_cook_time: 30,
+        skill_level_id: 1,
+        category_id: 2,
+      },
+      user,
+    );
+    expect(state.capturedMatch[0]).toMatchObject({
+      q: "tom yum",
+      maxCookTime: 30,
+      skillLevelId: 1,
+      categoryId: 2,
+    });
+
+    await service.match({ ingredient_ids: "5", q: "   " }, user);
+    expect(state.capturedMatch[1]?.q).toBeUndefined();
+  });
+
+  it("leaves match_pct as pure recipe coverage — narrowing criteria never score", async () => {
+    state.matchRows = [matchRow()]; // 4/5 = 80%, 1/2 = 50%
+    const res = await service.match(
+      {
+        ingredient_ids: "5,8,12",
+        equipment_ids: "1,4",
+        q: "tom yum",
+        skill_level_id: 1,
+        category_id: 2,
+        max_cook_time: 30,
+      },
+      user,
+    );
+    // same 65 as the no-criteria case: a hard filter shrinks the set, it does
+    // not move the percentage (2026-07-29)
+    expect(res.data[0]).toMatchObject({ match_pct: 65 });
+    expect(res.data[0]).not.toHaveProperty("criteria_match");
+  });
+
+  it("does not save a match keyword to recent searches", async () => {
+    await service.match({ ingredient_ids: "5", q: "tom yum" }, user);
+    expect(state.upserts).toEqual([]);
+  });
+
+  it("still 400s when only narrowing criteria are sent", async () => {
+    try {
+      await service.match({ q: "tom yum", skill_level_id: 1 }, user);
+      throw new Error("expected AppError");
+    } catch (e) {
+      expect(e).toBeInstanceOf(AppError);
+      expect((e as AppError).code).toBe("VALIDATION_ERROR");
+    }
   });
 
   it("keeps the recipe-card shape alongside the match fields", async () => {

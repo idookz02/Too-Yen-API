@@ -90,7 +90,12 @@ export const searchController = new Elysia()
           "Rank published recipes by how much of each recipe the given ingredient_ids/" +
           "equipment_ids cover (% = matched ÷ recipe total per dimension; match_pct = average " +
           "of the provided dimensions). Needs ≥ 1 matched item; sorted match_pct desc, " +
-          "then newest. Optional min_match=0-100 floor. At least one list is required.",
+          "then newest. Optional min_match=0-100 floor. At least one list is required. " +
+          "q / max_cook_time / skill_level_id / category_id (added 2026-07-29) narrow the " +
+          "result set as HARD filters — every q token must match — and never move match_pct, " +
+          "which stays pure recipe coverage. That is the mirror image of /search/recipes, " +
+          "where the same criteria are soft and scored. A q here is not saved to recent " +
+          "searches.",
       },
     },
   )

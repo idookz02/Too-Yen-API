@@ -161,6 +161,11 @@ export class SearchService {
    * rank published recipes by how much of each recipe I can cover.
    * % per dimension = matched ÷ recipe total; match_pct = average of the
    * provided dimensions; recipes need ≥ 1 matched item, sorted best-first.
+   *
+   * q / max_cook_time / skill_level_id / category_id (2026-07-29) narrow that
+   * set as HARD filters and never enter match_pct — a pantry list is still
+   * required, and a keyword here is not saved to recent searches (that stays a
+   * /search/recipes behaviour).
    */
   async match(query: MatchQueryInput, user: CurrentUser) {
     const ingredientIds = parseCsvIds(query.ingredient_ids);
@@ -173,7 +178,15 @@ export class SearchService {
     }
 
     const { page, limit, offset } = parsePagination(query);
-    const input = { ingredientIds, equipmentIds, minMatch: query.min_match };
+    const input = {
+      ingredientIds,
+      equipmentIds,
+      minMatch: query.min_match,
+      q: query.q?.trim() || undefined,
+      maxCookTime: query.max_cook_time,
+      skillLevelId: query.skill_level_id,
+      categoryId: query.category_id,
+    };
     const [rows, total] = await Promise.all([
       this.repo.matchCards(input, { limit, offset }, user.userId),
       this.repo.countMatch(input),
