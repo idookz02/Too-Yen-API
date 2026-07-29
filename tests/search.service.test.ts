@@ -55,6 +55,8 @@ type State = {
   autocompleteCalls: { q: string; limit: number }[];
   rows: SearchCardRow[];
   matchRows: MatchCardRow[];
+  /** images per analyzeFood call — proves one call carries the whole basket */
+  visionCalls: number[];
 };
 
 let state: State;
@@ -72,6 +74,7 @@ beforeEach(() => {
     autocompleteCalls: [],
     rows: [],
     matchRows: [],
+    visionCalls: [],
   };
   const repo = {
     searchCards: async (filters: SearchFilters, opts: { sort: string }) => {
@@ -412,21 +415,24 @@ describe("searchByImage (one-shot photo search)", () => {
           return state.matchRows;
         },
         countMatch: async () => state.matchRows.length,
-        findIngredientByAnyName: async (candidates: string[]) => {
-          // pretend only "Shrimp" exists in the DB
-          return candidates.some((c) => c === "Shrimp")
-            ? { ingredientId: 5, name: "Shrimp" }
-            : null;
-        },
-        findEquipmentByAnyName: async (candidates: string[]) => {
-          // pretend only "Pot" exists in the DB
-          return candidates.some((c) => c === "Pot")
-            ? { equipmentId: 1, name: "Pot" }
-            : null;
-        },
+        // the master data the in-memory matcher works against: Shrimp, the
+        // real Egg/Eggs duplicate pair, the Rice/Sushi Rice trap, and Pot
+        listActiveIngredients: async () => [
+          { id: 5, name: "Shrimp" },
+          { id: 14, name: "Egg" },
+          { id: 43, name: "Eggs" },
+          { id: 60, name: "Rice" },
+          { id: 61, name: "Sushi Rice" },
+        ],
+        listActiveEquipment: async () => [{ id: 1, name: "Pot" }],
       } as unknown as SearchRepository,
       storage: { publicUrl: (b: string, p: string) => `https://cdn.test/${b}/${p}` } as never,
-      vision: { analyzeFood: async () => ({ equipment: [], ...analysis }) },
+      vision: {
+        analyzeFood: async (images: File[]) => {
+          state.visionCalls.push(images.length);
+          return { equipment: [], ...analysis };
+        },
+      },
       media: { processImage: async (f: File) => f },
     });
 
@@ -444,7 +450,7 @@ describe("searchByImage (one-shot photo search)", () => {
       ],
     });
 
-    const res = await service.searchByImage(png(), user);
+    const res = await service.searchByImage([png()], user);
     expect(res.analysis.dish_name).toEqual({ th: "ต้มยำกุ้ง", en: "Tom Yum Goong" });
     expect(res.analysis.ingredients_matched).toEqual([{ ingredient_id: 5, name: "Shrimp" }]);
     // searched with the Thai dish name, relevance-ranked, keyword kept strict
@@ -490,7 +496,7 @@ describe("searchByImage (one-shot photo search)", () => {
         { th: "เตาถ่าน", en: "Charcoal Stove" }, // not in DB -> skipped
       ],
     });
-    const res = await service.searchByImage(png(), user);
+    const res = await service.searchByImage([png()], user);
     expect(res.analysis.equipment_matched).toEqual([{ equipment_id: 1, name: "Pot" }]);
     expect(state.capturedMatch[0]).toMatchObject({ ingredientIds: [5], equipmentIds: [1] });
     expect(res.data[0]!).toMatchObject({
@@ -509,7 +515,7 @@ describe("searchByImage (one-shot photo search)", () => {
       ingredients: [],
       equipment: [{ th: "หม้อ", en: "Pot" }],
     });
-    const res = await service.searchByImage(png(), user);
+    const res = await service.searchByImage([png()], user);
     expect(state.capturedMatch[0]).toMatchObject({ ingredientIds: [], equipmentIds: [1] });
     expect(res.data[0]!).toMatchObject({
       ingredient_match: null, // ingredient list wasn't provided to the match
@@ -526,7 +532,7 @@ describe("searchByImage (one-shot photo search)", () => {
       dish: null,
       ingredients: [{ th: "กุ้ง", en: "Shrimp" }],
     });
-    const res = await service.searchByImage(png(), user);
+    const res = await service.searchByImage([png()], user);
     expect(state.capturedFilters).toHaveLength(0); // keyword search never ran
     expect(res.data).toHaveLength(1);
     expect(res.data[0]!.matched_by).toBe("ingredients");
@@ -534,9 +540,107 @@ describe("searchByImage (one-shot photo search)", () => {
 
   it("nothing usable -> 200 with empty data (frontend shows no-result)", async () => {
     const service = withVision({ dish: null, ingredients: [] });
-    const res = await service.searchByImage(png(), user);
+    const res = await service.searchByImage([png()], user);
     expect(res.data).toEqual([]);
     expect(res.analysis.ingredients_matched).toEqual([]);
+  });
+
+  // ===== multi-image + broader master matching (2026-07-29) =====
+
+  it("sends every photo to the vision model in ONE call", async () => {
+    const service = withVision({ dish: null, ingredients: [{ th: "กุ้ง", en: "Shrimp" }] });
+    await service.searchByImage([png(), png(), png()], user);
+    expect(state.visionCalls).toEqual([3]);
+  });
+
+  it("one detected name resolves to every master row sharing its normalized name", async () => {
+    state.matchRows = [
+      { ...cardRow({ recipeId: 8 }), ingMatched: 1, ingTotal: 2, eqMatched: 0, eqTotal: 0 },
+    ];
+    const service = withVision({
+      dish: null,
+      // lowercase singular, yet the table holds "Egg" AND "Eggs"
+      ingredients: [{ th: "ไข่", en: "egg" }],
+    });
+    const res = await service.searchByImage([png(), png()], user);
+    expect(res.analysis.ingredients_matched).toEqual([
+      { ingredient_id: 14, name: "Egg" },
+      { ingredient_id: 43, name: "Eggs" },
+    ]);
+    expect(state.capturedMatch[0]!.ingredientIds).toEqual([14, 43]);
+  });
+
+  it("a generic name does not drag in the more specific rows", async () => {
+    const service = withVision({ dish: null, ingredients: [{ th: "ข้าว", en: "Rice" }] });
+    const res = await service.searchByImage([png()], user);
+    // "Sushi Rice" is a different ingredient — the old ILIKE %rice% took both
+    expect(res.analysis.ingredients_matched).toEqual([{ ingredient_id: 60, name: "Rice" }]);
+  });
+
+  it("falls back to the longest master name contained in the detected name", async () => {
+    const service = withVision({
+      dish: null,
+      ingredients: [{ th: "ไข่ไก่", en: "Chicken Egg" }],
+    });
+    const res = await service.searchByImage([png()], user);
+    expect(res.analysis.ingredients_matched).toEqual([
+      { ingredient_id: 14, name: "Egg" },
+      { ingredient_id: 43, name: "Eggs" },
+    ]);
+  });
+
+  it("dedupes ids when several detected names hit the same rows", async () => {
+    const service = withVision({
+      dish: null,
+      ingredients: [
+        { th: "ไข่", en: "Eggs" },
+        { th: "ไข่ไก่", en: "Chicken Egg" },
+      ],
+    });
+    const res = await service.searchByImage([png()], user);
+    expect(res.analysis.ingredients_matched).toEqual([
+      { ingredient_id: 14, name: "Egg" },
+      { ingredient_id: 43, name: "Eggs" },
+    ]);
+  });
+
+  it("400s naming the failing photo, before any vision spend", async () => {
+    const service = new SearchService({
+      repo: { listActiveIngredients: async () => [], listActiveEquipment: async () => [] } as unknown as SearchRepository,
+      storage: { publicUrl: () => "" } as never,
+      vision: {
+        analyzeFood: async () => {
+          throw new Error("vision must not be called");
+        },
+      },
+      media: {
+        processImage: async (f: File) => {
+          // the LAST image fails fast, the middle one slowly — the reported
+          // index must still be the first bad one, not the first to reject
+          if (f.name === "late.png") throw new AppError(400, "corrupt", "INVALID_IMAGE");
+          if (f.name === "bad.png") {
+            await new Promise((r) => setTimeout(r, 10));
+            throw new AppError(400, "Image exceeds the 5 MB limit", "FILE_TOO_LARGE");
+          }
+          return f;
+        },
+      },
+    });
+    try {
+      await service.searchByImage(
+        [
+          png(),
+          new File(["x"], "bad.png", { type: "image/png" }),
+          new File(["x"], "late.png", { type: "image/png" }),
+        ],
+        user,
+      );
+      throw new Error("expected AppError");
+    } catch (e) {
+      expect(e).toBeInstanceOf(AppError);
+      expect((e as AppError).code).toBe("FILE_TOO_LARGE");
+      expect((e as AppError).message).toContain("Image 2 of 3");
+    }
   });
 });
 

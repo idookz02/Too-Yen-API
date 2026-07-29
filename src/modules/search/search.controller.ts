@@ -6,6 +6,7 @@ import {
   AutocompleteQueryDTO,
   ByImageBodyDTO,
   ByImageResponseDTO,
+  IMAGE_SEARCH_MAX_FILES,
   EquipmentAutocompleteDTO,
   IngredientAutocompleteDTO,
   MatchQueryDTO,
@@ -25,7 +26,15 @@ export const imageSearchController = new Elysia()
   .use(
     rateLimit({
       name: "image-search",
-      max: Number(process.env.RATE_LIMIT_IMAGE_SEARCH_MAX ?? 5),
+      // Must be >= IMAGE_SEARCH_MAX_FILES, otherwise a request the DTO happily
+      // accepts can never fit in the window and 429s forever — hence the floor.
+      max: Math.max(
+        IMAGE_SEARCH_MAX_FILES,
+        Number(process.env.RATE_LIMIT_IMAGE_SEARCH_MAX ?? IMAGE_SEARCH_MAX_FILES),
+      ),
+      // billed per photo, not per call (2026-07-29) — otherwise accepting 5
+      // images per request would quietly 5x the spend the limit is guarding
+      cost: (body) => (body as { image?: File[] } | null)?.image?.length ?? 1,
     }),
   )
   .use(authPlugin)
@@ -37,12 +46,19 @@ export const imageSearchController = new Elysia()
       response: { 200: ByImageResponseDTO },
       detail: {
         tags: ["Search"],
-        summary: "Search recipes from a food photo",
+        summary: "Search recipes from food photos",
         description:
-          "One-shot: GPT-4o-mini identifies the dish + ingredients, then searches — " +
-          "dish-name keyword hits first (relevance), then pantry matches on detected " +
-          "ingredients. Rate-limited (5/min per IP). 503 FEATURE_DISABLED without " +
-          "OPENAI_API_KEY; 502 VISION_API_ERROR on upstream failures.",
+          "One-shot: GPT-4o-mini identifies what is in the photos, then searches. " +
+          "**One photo** — dish-name keyword hits first (relevance, match_pct 100), then " +
+          "pantry matches on the detected ingredients. **2–5 photos** (added 2026-07-29) — " +
+          "one basket of separate items: dish_name is null, the model reports only what it " +
+          "can actually see, and every card comes from the pantry match. Send several " +
+          "photos as repeated `image` parts. Detected names resolve to master rows by " +
+          "normalized name, so one name can match several rows (\"egg\" → Egg and Eggs). " +
+          "Rate-limited **per photo**, 5/min per IP, so one 5-photo call spends the budget. " +
+          "A photo that cannot be processed fails the whole request with 400 naming its " +
+          "position. 503 FEATURE_DISABLED without OPENAI_API_KEY; 502 VISION_API_ERROR on " +
+          "upstream failures.",
       },
     },
   );

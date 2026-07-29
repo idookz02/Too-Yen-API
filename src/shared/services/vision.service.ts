@@ -18,15 +18,42 @@ export type DishAnalysis = {
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const MODEL = "gpt-4o-mini";
 
-const SYSTEM_PROMPT = `You identify food in photos for a Thai recipe-sharing app.
-Reply with ONLY a JSON object in this exact shape:
+/** Per-mode caps (decision 2026-07-29) — a basket of photos holds more things. */
+const LIMITS = {
+  single: { ingredients: 12, equipment: 6, maxTokens: 500 },
+  basket: { ingredients: 25, equipment: 10, maxTokens: 900 },
+} as const;
+
+const SHAPE = `Reply with ONLY a JSON object in this exact shape:
 {"dish": {"th": "ชื่อเมนูภาษาไทย", "en": "Dish name in English"} | null,
  "ingredients": [{"th": "ชื่อวัตถุดิบไทย", "en": "Ingredient in English"}],
- "equipment": [{"th": "ชื่ออุปกรณ์ไทย", "en": "Equipment in English"}]}
+ "equipment": [{"th": "ชื่ออุปกรณ์ไทย", "en": "Equipment in English"}]}`;
+
+/**
+ * One photo — the caller is showing us a dish, so inferring the ingredients
+ * that dish is known to contain is helpful.
+ */
+const SINGLE_PROMPT = `You identify food in photos for a Thai recipe-sharing app.
+${SHAPE}
 Rules:
 - "dish" is null when no recognizable prepared dish is visible (e.g. a photo of raw ingredients only).
-- "ingredients": every ingredient clearly visible in the photo, plus the core ingredients the dish is known to contain. Base/common items (water, salt) excluded. Max 12.
-- "equipment": cooking equipment visible in the photo, plus what the dish typically requires (pot, pan, wok, oven, steamer, blender, grill...). Utensils for eating (spoon, plate, bowl for serving) excluded. Max 6.
+- "ingredients": every ingredient clearly visible in the photo, plus the core ingredients the dish is known to contain. Base/common items (water, salt) excluded. Max ${LIMITS.single.ingredients}.
+- "equipment": cooking equipment visible in the photo, plus what the dish typically requires (pot, pan, wok, oven, steamer, blender, grill...). Utensils for eating (spoon, plate, bowl for serving) excluded. Max ${LIMITS.single.equipment}.
+- Use the most common name in each language.`;
+
+/**
+ * Several photos — one basket of separate things (decision 2026-07-29). The
+ * answer feeds a pantry match, so guessing at items that are not in frame
+ * would credit the user with food they do not have. Hence: no inference, and
+ * no dish.
+ */
+const BASKET_PROMPT = `You inventory food photos for a Thai recipe-sharing app.
+The images are DIFFERENT things the user has on hand — not several angles of one dish.
+${SHAPE}
+Rules:
+- "dish" MUST be null. Do not name a dish, even if one of the photos shows a prepared dish.
+- "ingredients": ONLY ingredients actually visible in the photos, pooled across all of them and deduplicated. Never add an ingredient you cannot see because a dish "usually" contains it. Base/common items (water, salt) excluded. Max ${LIMITS.basket.ingredients}.
+- "equipment": ONLY cooking equipment actually visible in the photos. Never add equipment a dish "usually" needs. Utensils for eating (spoon, plate, bowl for serving) excluded. Max ${LIMITS.basket.equipment}.
 - Use the most common name in each language.`;
 
 /** Plain signature (not `typeof fetch`) so tests can inject a simple mock. */
@@ -39,8 +66,14 @@ export class VisionService {
     return Boolean(env.OPENAI_API_KEY);
   }
 
-  /** Analyze a (pre-compressed) food photo. Throws AppError on config/API errors. */
-  async analyzeFood(image: File): Promise<DishAnalysis> {
+  /**
+   * Analyze one or more (pre-compressed) food photos in a single API call.
+   * One image keeps the original dish-recognition behaviour; two or more are
+   * treated as one basket of separate items, which suppresses the dish and
+   * forbids inference (decision 2026-07-29).
+   * Throws AppError on config/API errors.
+   */
+  async analyzeFood(images: File[]): Promise<DishAnalysis> {
     if (!this.available()) {
       throw new AppError(
         503,
@@ -48,8 +81,21 @@ export class VisionService {
         "FEATURE_DISABLED",
       );
     }
+    if (images.length === 0) {
+      throw new AppError(400, "At least one image is required", "VALIDATION_ERROR");
+    }
 
-    const base64 = Buffer.from(await image.arrayBuffer()).toString("base64");
+    const basket = images.length > 1;
+    const limits = basket ? LIMITS.basket : LIMITS.single;
+    const parts = await Promise.all(
+      images.map(async (image) => ({
+        type: "image_url" as const,
+        image_url: {
+          url: `data:${image.type};base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}`,
+        },
+      })),
+    );
+
     const res = await this.fetchFn(OPENAI_URL, {
       method: "POST",
       headers: {
@@ -58,18 +104,20 @@ export class VisionService {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 500,
+        max_tokens: limits.maxTokens,
         response_format: { type: "json_object" },
         messages: [
-          { role: "system", content: SYSTEM_PROMPT },
+          { role: "system", content: basket ? BASKET_PROMPT : SINGLE_PROMPT },
           {
             role: "user",
             content: [
-              { type: "text", text: "Identify the dish and its ingredients." },
               {
-                type: "image_url",
-                image_url: { url: `data:${image.type};base64,${base64}` },
+                type: "text",
+                text: basket
+                  ? `These ${images.length} photos are separate things the user has. List only what you can see.`
+                  : "Identify the dish and its ingredients.",
               },
+              ...parts,
             ],
           },
         ],
@@ -112,9 +160,11 @@ export class VisionService {
         : [];
 
     return {
-      dish: dish && (dish.th || dish.en) ? dish : null,
-      ingredients: names(parsed.ingredients, 12),
-      equipment: names((parsed as Record<string, unknown>).equipment, 6),
+      // basket mode has no dish — enforced here as well as in the prompt, so a
+      // model that ignores the instruction can't smuggle a 100% card in
+      dish: !basket && dish && (dish.th || dish.en) ? dish : null,
+      ingredients: names(parsed.ingredients, limits.ingredients),
+      equipment: names((parsed as Record<string, unknown>).equipment, limits.equipment),
     };
   }
 }

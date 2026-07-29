@@ -75,13 +75,37 @@ Response `200`: recipe cards (03-recipes shape) each extended with:
 
 `ingredient_match` / `equipment_match` is `null` when that list wasn't provided.
 
-## POST /search/by-image — photo search (added 2026-07-10)
+## POST /search/by-image — photo search (added 2026-07-10, multi-image 2026-07-29)
 
-One-shot: upload a food photo, get matching recipes. `multipart/form-data` with a single `image` file (compressed server-side before analysis). GPT-4o-mini identifies the dish + ingredients + cooking equipment (Thai/English); the results feed the existing search:
+One-shot: upload 1–5 food photos, get matching recipes. `multipart/form-data`; the field stays **`image`** and simply repeats once per photo (a lone file still works unchanged, so existing clients are unaffected). Every photo is validated and compressed server-side *before* the vision call, so a bad one costs nothing. GPT-4o-mini identifies what is in them (Thai/English); the results feed the existing search.
+
+**One photo — dish mode** (unchanged):
 
 - **dish recognized** → keyword search on the dish name, relevance-ranked → cards tagged `matched_by: "dish"`. This one call keeps the pre-2026-07-29 **hard AND** on the keyword (every token must match): a photo search has to find *that dish*, not every recipe sharing a word with its name — which is also what keeps `match_pct: 100` on these cards honest
 - **detected ingredients/equipment that exist in our `ingredient` / `master_equipment` tables** → pantry match on both dimensions → cards tagged `matched_by: "ingredients"`
 - merged (keyword first, deduped), max 20
+
+**2–5 photos — basket mode** (added 2026-07-29). The photos are read as *separate things the user has*, not as several angles of one dish:
+
+- `dish_name` is always `null` and the keyword half never runs, so every card is `matched_by: "ingredients"`
+- the model is told to report **only what is visible** — no inferring "this dish usually contains coconut milk". The answer drives a pantry match, so crediting the user with food that isn't in frame would inflate `match_pct` with things they don't have
+- caps rise with the basket: 25 ingredients / 10 equipment (vs 12 / 6 for one photo)
+- both rules are re-enforced when parsing the reply, so a model that ignores the prompt still cannot produce a dish card
+
+**Errors and cost.** A photo that cannot be processed fails the **whole** request with `400`, naming its position (`"Image 2 of 3 could not be processed: …"`) — partial success would silently drop a photo the caller chose. Rate limiting bills **per photo**, not per call (5/min per IP via `RATE_LIMIT_IMAGE_SEARCH_MAX`), so one 5-photo request spends the whole minute's budget; accepting 5 images under a per-request limit would have quintupled the spend the limit exists to cap.
+
+### Resolving detected names to master rows (amended 2026-07-29)
+
+Both modes map detected names onto master data the same way. The whole active table is read once (`is_active = true`, per ADR-003) and matched in memory — 77 ingredients / 24 equipment, against up to ~48 sequential queries before.
+
+1. **Normalised exact, returning every row that matches.** Case, spacing, punctuation and a trailing plural are stripped. `egg` = `Egg` = `Eggs`, so a photo of eggs resolves to **both** master rows — the live table really does carry `Egg` *and* `Eggs`, and likewise `Onion` / `Onions`
+2. **Reverse containment at word boundaries**, only when step 1 finds nothing: the master name must appear as a run of whole words inside the detected name, longest wins. `"Chicken Egg"` → `Egg`, `"Ground Black Pepper"` → `Black Pepper`, `"Brown Rice"` → `Rice` (not `Ice`)
+
+What it deliberately does **not** do is the old `ILIKE %term%`, which asked whether the *master* name contains the detected one: that turned `Rice` into `Rice Noodles` + `Sushi Rice`, and `Milk` into `Coconut milk` + `Buttermilk`, padding the pantry-match numerator with unrelated ingredients. Both the `th` and `en` name are tried (English first); master data is English-only today, so the Thai half currently never hits.
+
+`ingredients_matched` / `equipment_matched` keep their flat shape — one entry per matched row, deduped by id — so a single detection can now contribute several entries.
+
+> The `Egg`/`Eggs` and `Onion`/`Onions` pairs are duplicate master rows. Matching both is a workaround, not a fix; the rows should be merged.
 
 **Cards use the exact `/search/match` shape** (aligned 2026-07-10 so the UI reuses one component): every card carries `ingredient_match` and `equipment_match` (nullable — null when that dimension had nothing to match) plus an overall `match_pct` — a dish-name hit has both nulls and `match_pct: 100`; a pantry hit has `match_pct` = average of the dimensions that ran. `matched_by` is an additive extra.
 

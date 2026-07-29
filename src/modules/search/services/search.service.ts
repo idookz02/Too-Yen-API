@@ -18,7 +18,8 @@ import {
   visionService,
   type VisionService,
 } from "../../../shared/services/vision.service";
-import { badRequest } from "../../../shared/utils/errors";
+import { AppError, badRequest } from "../../../shared/utils/errors";
+import { buildMasterIndex, matchDetected } from "./master-matcher";
 import { paginated, parsePagination } from "../../../shared/utils/pagination";
 import type { CurrentUser } from "../../../shared/plugins/auth.plugin";
 import type { MatchQueryInput, SearchQueryInput } from "../dto/search.dto";
@@ -227,31 +228,49 @@ export class SearchService {
   }
 
   /**
-   * POST /search/by-image (decision 2026-07-10) — one-shot: analyze a food
-   * photo with GPT-4o-mini, then search the existing system with what was
-   * found. Keyword hits (dish name, relevance-ranked) come first, then
-   * pantry matches on the detected ingredients that exist in our DB.
+   * POST /search/by-image (decision 2026-07-10; 1–5 photos since 2026-07-29) —
+   * one-shot: analyze the photos with GPT-4o-mini, then search the existing
+   * system with what was found.
+   *
+   * One photo behaves exactly as before: dish-name keyword hits (relevance
+   * ranked) first, then pantry matches. Two or more are one basket of separate
+   * items — there is no single dish to name, so the keyword half is skipped
+   * and every card comes from the pantry match.
    */
-  async searchByImage(image: File, user: CurrentUser) {
-    // downscale before sending to the vision API — fewer tokens, same answer
-    const compressed = await this.media.processImage(image, "stepImage");
+  async searchByImage(images: File[], user: CurrentUser) {
+    // downscale before sending to the vision API — fewer tokens, same answer.
+    // All images are processed before the call so a bad one fails the request
+    // without spending money on the others.
+    // allSettled, not all: with two bad photos Promise.all surfaces whichever
+    // lost the race, and the message names a position — so report the first
+    // failure by index instead
+    const settled = await Promise.allSettled(
+      images.map((image) => this.media.processImage(image, "stepImage")),
+    );
+    const failedAt = settled.findIndex((r) => r.status === "rejected");
+    if (failedAt !== -1) {
+      const reason = (settled[failedAt] as PromiseRejectedResult).reason;
+      const detail = reason instanceof AppError ? reason.message : "unsupported or corrupt image";
+      throw badRequest(
+        `Image ${failedAt + 1} of ${images.length} could not be processed: ${detail}`,
+        reason instanceof AppError ? reason.code : "INVALID_IMAGE",
+      );
+    }
+    const compressed = settled.map((r) => (r as PromiseFulfilledResult<File>).value);
     const analysis = await this.vision.analyzeFood(compressed);
 
-    // map detected ingredient/equipment names (either language) onto our rows
-    const matched: { ingredientId: number; name: string }[] = [];
-    for (const ing of analysis.ingredients) {
-      const row = await this.repo.findIngredientByAnyName([ing.en, ing.th]);
-      if (row && !matched.some((m) => m.ingredientId === row.ingredientId)) {
-        matched.push(row);
-      }
-    }
-    const matchedEquipment: { equipmentId: number; name: string }[] = [];
-    for (const eq of analysis.equipment) {
-      const row = await this.repo.findEquipmentByAnyName([eq.en, eq.th]);
-      if (row && !matchedEquipment.some((m) => m.equipmentId === row.equipmentId)) {
-        matchedEquipment.push(row);
-      }
-    }
+    // map detected names (either language) onto master rows — whole tables
+    // pulled once, then matched in memory (2026-07-29). One detected name can
+    // now resolve to several rows: "egg" reaches both Egg and Eggs.
+    const [ingredientRows, equipmentRows] = await Promise.all([
+      this.repo.listActiveIngredients(),
+      this.repo.listActiveEquipment(),
+    ]);
+    const matched = matchDetected(buildMasterIndex(ingredientRows), analysis.ingredients);
+    const matchedEquipment = matchDetected(
+      buildMasterIndex(equipmentRows),
+      analysis.equipment,
+    );
 
     const LIMIT = 20;
     const publicUrl: Parameters<typeof mapRecipeCard>[2] = (b, p) =>
@@ -271,8 +290,8 @@ export class SearchService {
       : [];
 
     // 2) pantry match on the detected ingredients + equipment
-    const ingredientIds = matched.map((m) => m.ingredientId);
-    const equipmentIds = matchedEquipment.map((m) => m.equipmentId);
+    const ingredientIds = matched.map((m) => m.id);
+    const equipmentIds = matchedEquipment.map((m) => m.id);
     const matchRows =
       ingredientIds.length || equipmentIds.length
         ? await this.repo.matchCards(
@@ -336,12 +355,12 @@ export class SearchService {
         dish_name: analysis.dish,
         ingredients_detected: analysis.ingredients,
         ingredients_matched: matched.map((m) => ({
-          ingredient_id: m.ingredientId,
+          ingredient_id: m.id,
           name: m.name,
         })),
         equipment_detected: analysis.equipment,
         equipment_matched: matchedEquipment.map((m) => ({
-          equipment_id: m.equipmentId,
+          equipment_id: m.id,
           name: m.name,
         })),
       },

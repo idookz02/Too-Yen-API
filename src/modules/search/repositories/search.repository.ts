@@ -404,52 +404,31 @@ export class SearchRepository {
   }
 
   /**
-   * Resolve a detected ingredient (image search) to a DB row — tries each
-   * candidate name with an exact case-insensitive match first, then substring.
+   * Whole active master tables for in-memory name matching (image search,
+   * 2026-07-29 — replaced a per-name pair of queries in a loop, which cost up
+   * to ~48 sequential round-trips for one photo). 77 ingredients / 24
+   * equipment, so one seq scan each. Ordered by name to keep the matcher's
+   * tie-breaking deterministic. `is_active` filtered per ADR-003 — the
+   * ingredient side never did that before, which surfaced soft-deleted rows.
    */
-  async findIngredientByAnyName(
-    candidates: string[],
+  async listActiveIngredients(
     executor: Executor = db,
-  ): Promise<{ ingredientId: number; name: string } | null> {
-    for (const name of candidates.map((c) => c.trim()).filter(Boolean)) {
-      const exact = await executor
-        .select({ ingredientId: ingredient.ingredientId, name: ingredient.name })
-        .from(ingredient)
-        .where(sql`lower(${ingredient.name}) = lower(${name})`)
-        .limit(1);
-      if (exact[0]) return exact[0];
-      const partial = await executor
-        .select({ ingredientId: ingredient.ingredientId, name: ingredient.name })
-        .from(ingredient)
-        .where(ilike(ingredient.name, contains(name)))
-        .limit(1);
-      if (partial[0]) return partial[0];
-    }
-    return null;
+  ): Promise<{ id: number; name: string }[]> {
+    return executor
+      .select({ id: ingredient.ingredientId, name: ingredient.name })
+      .from(ingredient)
+      .where(eq(ingredient.isActive, true))
+      .orderBy(asc(ingredient.name));
   }
 
-  /** Same resolution strategy for detected equipment — active entries only (ADR-003). */
-  async findEquipmentByAnyName(
-    candidates: string[],
+  async listActiveEquipment(
     executor: Executor = db,
-  ): Promise<{ equipmentId: number; name: string } | null> {
-    for (const name of candidates.map((c) => c.trim()).filter(Boolean)) {
-      const exact = await executor
-        .select({ equipmentId: masterEquipment.equipmentId, name: masterEquipment.name })
-        .from(masterEquipment)
-        .where(
-          and(eq(masterEquipment.isActive, true), sql`lower(${masterEquipment.name}) = lower(${name})`),
-        )
-        .limit(1);
-      if (exact[0]) return exact[0];
-      const partial = await executor
-        .select({ equipmentId: masterEquipment.equipmentId, name: masterEquipment.name })
-        .from(masterEquipment)
-        .where(and(eq(masterEquipment.isActive, true), ilike(masterEquipment.name, contains(name))))
-        .limit(1);
-      if (partial[0]) return partial[0];
-    }
-    return null;
+  ): Promise<{ id: number; name: string }[]> {
+    return executor
+      .select({ id: masterEquipment.equipmentId, name: masterEquipment.name })
+      .from(masterEquipment)
+      .where(eq(masterEquipment.isActive, true))
+      .orderBy(asc(masterEquipment.name));
   }
 
   // ===== autocomplete (substring ILIKE, prefix hits ranked first) =====

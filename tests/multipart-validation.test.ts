@@ -10,7 +10,10 @@ import { Elysia } from "elysia";
 import sharp from "sharp";
 import { app } from "../src/index";
 import { jwtPlugin } from "../src/shared/plugins/auth.plugin";
+import { rateLimit } from "../src/shared/plugins/rate-limit.plugin";
+import { AppError } from "../src/shared/utils/errors";
 import { MultipartRecipeBodyDTO } from "../src/modules/recipes/dto/recipes.dto";
+import { ByImageBodyDTO } from "../src/modules/search/dto/search.dto";
 
 /** t.File({ type: "image" }) sniffs magic bytes — the fixture must be a real PNG. */
 const realPng = async (name: string) =>
@@ -92,6 +95,84 @@ describe("MultipartRecipeBodyDTO through Elysia's real parser", () => {
     form.append("data", JSON.stringify({ steps: "not-an-array" }));
     const res = await send(form);
     expect(res.status).toBe(422); // raw Elysia validation — the bare probe has no mapper
+  });
+});
+
+/**
+ * Multi-image search (2026-07-29). Same lesson as above: the array decode and
+ * the per-photo rate-limit cost only exist inside Elysia's parse pipeline, so
+ * mock-based service tests can't see either. A cost function that silently
+ * read `undefined` would fall back to 1 and bill per request with nothing
+ * failing anywhere.
+ */
+const imageProbe = (max: number) =>
+  new Elysia()
+    .onError(({ error, set }) => {
+      if (error instanceof AppError) {
+        set.status = error.statusCode;
+        return { error: { code: error.code } };
+      }
+    })
+    .use(
+      rateLimit({
+        name: `test-image-${max}-${Math.random()}`, // fresh hit map per test
+        max,
+        cost: (body) => (body as { image?: File[] } | null)?.image?.length ?? 1,
+      }),
+    )
+    .post("/probe", ({ body }) => ({ count: body.image.length }), { body: ByImageBodyDTO });
+
+const postImages = (probe: ReturnType<typeof imageProbe>, files: File[]) => {
+  const form = new FormData();
+  for (const file of files) form.append("image", file);
+  return probe.handle(new Request("http://localhost/probe", { method: "POST", body: form }));
+};
+
+describe("ByImageBodyDTO through Elysia's real parser", () => {
+  it("a single image part still arrives as a one-element array", async () => {
+    const res = await postImages(imageProbe(20), [await realPng("a.png")]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ count: 1 });
+  });
+
+  it("repeated `image` parts arrive as an array", async () => {
+    const res = await postImages(imageProbe(20), [
+      await realPng("a.png"),
+      await realPng("b.png"),
+      await realPng("c.png"),
+    ]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ count: 3 });
+  });
+
+  it("rejects more than 5 images", async () => {
+    const files = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => realPng(`${i}.png`)),
+    );
+    const res = await postImages(imageProbe(20), files);
+    expect(res.status).toBe(422); // bare probe: raw Elysia validation
+  });
+
+  it("rejects a fake image among real ones", async () => {
+    const res = await postImages(imageProbe(20), [
+      await realPng("a.png"),
+      new File(["not really a png"], "b.png", { type: "image/png" }),
+    ]);
+    expect(res.status).toBe(422);
+  });
+
+  it("the rate limiter sees the parsed body and bills per photo", async () => {
+    const probe = imageProbe(5);
+    const two = async () => postImages(probe, [await realPng("a.png"), await realPng("b.png")]);
+    expect((await two()).status).toBe(200); // 2 of 5
+    expect((await two()).status).toBe(200); // 4 of 5
+    // per-REQUEST accounting would let three more through here
+    const third = await two();
+    expect(third.status).toBe(429);
+    expect(await third.json()).toEqual({ error: { code: "RATE_LIMITED" } });
+    // ...but a single photo still fits in the remaining slot
+    const single = await postImages(probe, [await realPng("c.png")]);
+    expect(single.status).toBe(200);
   });
 });
 

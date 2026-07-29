@@ -13,27 +13,42 @@ export type RateLimitOptions = {
   windowMs?: number;
   /** max requests per ip per window (default 10) */
   max?: number;
+  /**
+   * How many slots this request consumes (default 1). For endpoints whose cost
+   * scales with the payload — image search bills per photo, not per call
+   * (decision 2026-07-29) — so one request carrying 5 images spends the whole
+   * budget instead of 5x-ing it. Runs after body validation, so the body is
+   * already the shape the route declared. Values below 1 are treated as 1.
+   */
+  cost?: (body: unknown) => number;
 };
 
-export function rateLimit({ name, windowMs = 60_000, max = 10 }: RateLimitOptions) {
+export function rateLimit({
+  name,
+  windowMs = 60_000,
+  max = 10,
+  cost: costOf,
+}: RateLimitOptions) {
   const hits = new Map<string, number[]>();
 
   return new Elysia({ name: `too-yen/rate-limit/${name}` }).onBeforeHandle(
     { as: "scoped" },
-    ({ request, server }) => {
+    ({ request, server, body }) => {
       const ip =
         request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
         request.headers.get("x-real-ip") ||
         server?.requestIP?.(request)?.address ||
         "local";
 
+      const cost = Math.max(1, Math.trunc(costOf?.(body) ?? 1));
       const windowStart = Date.now() - windowMs;
       const recent = (hits.get(ip) ?? []).filter((t) => t > windowStart);
-      if (recent.length >= max) {
+      if (recent.length + cost > max) {
         hits.set(ip, recent);
         throw new AppError(429, "Too many requests — try again later", "RATE_LIMITED");
       }
-      recent.push(Date.now());
+      const now = Date.now();
+      for (let i = 0; i < cost; i++) recent.push(now);
       hits.set(ip, recent);
 
       // opportunistic prune so the map can't grow unbounded

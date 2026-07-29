@@ -77,9 +77,24 @@ export const MatchQueryDTO = t.Composite([
 ]);
 export type MatchQueryInput = typeof MatchQueryDTO.static;
 
-/** POST /search/by-image — one food photo (decision 2026-07-10). */
+/** Photos per call (decision 2026-07-29) — also the per-IP minute budget. */
+export const IMAGE_SEARCH_MAX_FILES = 5;
+
+/**
+ * POST /search/by-image — 1–5 food photos (decision 2026-07-10, multi added
+ * 2026-07-29). The field stays `image`: t.Files decodes a lone file into a
+ * one-element array, so existing single-image clients are unaffected and
+ * multiple photos are just repeated `image` parts.
+ */
 export const ByImageBodyDTO = t.Object({
-  image: t.File({ type: "image" }),
+  image: t.Files({
+    type: "image",
+    minItems: 1,
+    maxItems: IMAGE_SEARCH_MAX_FILES,
+    description:
+      "1 photo → dish recognition + pantry match. 2–5 photos → treated as one " +
+      "basket of separate items: no dish, only what is visible.",
+  }),
 });
 
 const BilingualName = t.Object({ th: t.String(), en: t.String() });
