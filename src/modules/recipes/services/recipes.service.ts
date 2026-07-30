@@ -15,6 +15,12 @@ import {
   type MediaProcessingService,
 } from "../../../shared/services/media-processing.service";
 import { mapRecipeCard } from "./recipe-card";
+import {
+  buildAffinityProfile,
+  EMPTY_AFFINITY_PROFILE,
+  SOURCE_CAP,
+  type AffinityProfile,
+} from "../recommend";
 import { badRequest, conflict, forbidden, notFound } from "../../../shared/utils/errors";
 import { parsePagination, paginated } from "../../../shared/utils/pagination";
 import type { CurrentUser } from "../../../shared/plugins/auth.plugin";
@@ -22,8 +28,8 @@ import { Value } from "@sinclair/typebox/value";
 import {
   UpsertRecipeDTO,
   type AddMediaInput,
+  type FeedSort,
   type MediaType,
-  type RecipeSort,
   type UpsertRecipeInput,
   type VisibilityInput,
 } from "../dto/recipes.dto";
@@ -63,16 +69,45 @@ export class RecipesService {
 
   // GET /recipes — published feed
   async getFeed(
-    query: { sort?: RecipeSort; page?: number; limit?: number },
+    query: { sort?: FeedSort; page?: number; limit?: number },
     user: CurrentUser,
   ) {
     const { page, limit, offset } = parsePagination(query);
     const sort = query.sort ?? "newest";
+    if (sort === "recommended") return this.getRecommendedFeed({ page, limit, offset }, user);
     const [rows, total] = await Promise.all([
       this.repo.listPublishedCards({ sort, limit, offset }, user.userId),
       this.repo.countPublished(),
     ]);
     return paginated(rows.map((r) => this.mapCard(r, user)), page, limit, total);
+  }
+
+  /**
+   * `?sort=recommended` (ADR-013) — the affinity profile is built here, the
+   * score is composed in SQL. The score breakdown stays server-side: the card
+   * shape is identical to every other feed sort.
+   */
+  private async getRecommendedFeed(
+    { page, limit, offset }: { page: number; limit: number; offset: number },
+    user: CurrentUser,
+  ) {
+    const profile = await this.buildAffinityProfile(user.userId);
+    const [rows, total] = await Promise.all([
+      this.repo.listRecommendedCards(profile, { limit, offset }, user.userId),
+      this.repo.countRecommendable(user.userId),
+    ]);
+    return paginated(rows.map((r) => this.mapCard(r, user)), page, limit, total);
+  }
+
+  /** Seeds → weighted master ids. An empty profile is not a special case: the
+   *  score collapses to freshness + engagement and the candidate set is
+   *  untouched, so a brand-new user still gets a full page. */
+  async buildAffinityProfile(userId: number): Promise<AffinityProfile> {
+    const seeds = await this.repo.loadAffinitySeeds(userId, SOURCE_CAP);
+    if (seeds.length === 0) return EMPTY_AFFINITY_PROFILE;
+    const ingredientIds = [...new Set(seeds.flatMap((s) => s.ingredientIds))];
+    const frequency = await this.repo.ingredientFrequency(ingredientIds);
+    return buildAffinityProfile(seeds, frequency);
   }
 
   // GET /recipes/{id}

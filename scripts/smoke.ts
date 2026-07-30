@@ -172,6 +172,12 @@ let equipmentId = 0;
   const feed = await api("/recipes?sort=newest", { token });
   ok("feed contains the new recipe", feed.status === 200 && feed.data.data.some((c: { recipe_id: number }) => c.recipe_id === recipeId));
 
+  // the count-based sorts order by the same aliased subqueries the card projection selects
+  for (const sort of ["most_liked", "most_favorited"] as const) {
+    const sorted = await api(`/recipes?sort=${sort}`, { token });
+    ok(`feed sort=${sort} -> 200`, sorted.status === 200 && Array.isArray(sorted.data.data), sorted.data);
+  }
+
   const detail = await api(`/recipes/${recipeId}`, { token });
   ok("detail -> 200 with ingredients/steps/media", detail.status === 200 && detail.data.ingredients.length === 1 && detail.data.media.length === 1);
   const unitId = detail.data.ingredients?.[0]?.unit?.id ?? 0;
@@ -325,6 +331,91 @@ section("engagement");
   ok("soft delete comment -> 204", del.status === 204);
   const list = await api(`/recipes/${recipeId}/comments`, { token });
   ok("deleted comment hidden from the list", list.status === 200 && !list.data.data.some((c: { comment_id: number }) => c.comment_id === created.data.comment_id));
+}
+
+section("recommended feed (ADR-013)");
+{
+  const whoami = await api("/users/me", { token });
+  const userId = Number(whoami.data.user_id);
+
+  // Build a real history first: without likes/favorites on OTHER users' posts the
+  // profile is empty, affinity is 0 everywhere, and both the exclusion check and
+  // the breakdown below would only ever show the degenerate case.
+  type FeedCard = { recipe_id: number; author: { user_id: number } };
+  const others = await api("/recipes?sort=newest&limit=20", { token });
+  const foreign: FeedCard[] = (others.data.data ?? []).filter(
+    (c: FeedCard) => c.author.user_id !== userId,
+  );
+  ok("seeded feed has other users' posts to learn from", foreign.length > 0);
+  const favoritedForeignId = foreign[0]?.recipe_id;
+  if (favoritedForeignId) {
+    await api(`/recipes/${favoritedForeignId}/favorite`, { method: "PUT", token });
+  }
+  for (const c of foreign.slice(1, 4)) {
+    await api(`/recipes/${c.recipe_id}/like`, { method: "PUT", token });
+  }
+
+  const rec = await api("/recipes?sort=recommended", { token });
+  ok(
+    "recommended -> 200 in the standard envelope",
+    rec.status === 200 && Array.isArray(rec.data.data) && typeof rec.data.pagination?.total === "number",
+    rec.data,
+  );
+  ok(
+    "recommended hides the caller's own post",
+    !rec.data.data.some((c: { recipe_id: number }) => c.recipe_id === recipeId),
+  );
+  ok(
+    "recommended hides another user's recipe the caller favorited",
+    favoritedForeignId != null &&
+      !rec.data.data.some((c: { recipe_id: number }) => c.recipe_id === favoritedForeignId),
+  );
+  ok(
+    "a liked recipe still appears (like != saved)",
+    foreign.length < 2 ||
+      rec.data.data.some((c: { recipe_id: number }) => c.recipe_id === foreign[1]!.recipe_id),
+  );
+
+  // The score is composed in SQL, so this breakdown is the only place the
+  // weighting can actually be eyeballed — print it, don't just assert the order.
+  const { recipesService } = await import("../src/modules/recipes/services/recipes.service");
+  const { recipesRepository } = await import("../src/modules/recipes/repositories/recipes.repository");
+  const profile = await recipesService.buildAffinityProfile(userId);
+  const rows = await recipesRepository.listRecommendedCards(profile, { limit: 20, offset: 0 }, userId);
+  console.log(
+    `  profile: ${profile.ingredients.length} ingredients (total ${profile.ingredientTotal.toFixed(2)}), ` +
+      `${profile.cookingMethods.length} methods, ${profile.categories.length} categories`,
+  );
+  for (const r of rows) {
+    console.log(
+      `    #${r.recipeId} score=${r.score.toFixed(4)}  affinity=${r.affinity.toFixed(4)}  ` +
+        `freshness=${r.freshness.toFixed(4)}  engagement=${r.engagement.toFixed(4)}`,
+    );
+  }
+  // ADR-013 open question: if affinity tops out near zero, freshness is really
+  // doing the ranking and the 0.6 weight is decorative — this is the number that
+  // decides whether the weights need revisiting.
+  const maxAffinity = rows.reduce((m, r) => Math.max(m, r.affinity), 0);
+  console.log(`  observed max affinity = ${maxAffinity.toFixed(4)} (weight is ${0.6})`);
+  ok("every score is finite (no NULL published_at poisoning the sum)", rows.every((r) => Number.isFinite(r.score)));
+  ok("rows come back in descending score order", rows.every((r, i) => i === 0 || rows[i - 1]!.score >= r.score));
+  ok("affinity is non-zero for a user with a history", maxAffinity > 0);
+
+  const p2 = await api("/recipes?sort=recommended&page=2&limit=1", { token });
+  ok(
+    "page 2 does not repeat page 1 (total ordering)",
+    p2.status === 200 &&
+      (rec.data.data.length < 2 ||
+        p2.data.data.every((c: { recipe_id: number }) => c.recipe_id !== rec.data.data[0].recipe_id)),
+  );
+
+  // leave the seeded recipes as they were found (they belong to other users)
+  if (favoritedForeignId) {
+    await api(`/recipes/${favoritedForeignId}/favorite`, { method: "DELETE", token });
+  }
+  for (const c of foreign.slice(1, 4)) {
+    await api(`/recipes/${c.recipe_id}/like`, { method: "DELETE", token });
+  }
 }
 
 section("profile");

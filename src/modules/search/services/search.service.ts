@@ -1,6 +1,7 @@
 import {
   searchRepository,
   type MatchCardRow,
+  type SearchCardRow,
   type SearchFilters,
   type SearchRepository,
 } from "../repositories/search.repository";
@@ -17,7 +18,8 @@ import {
   visionService,
   type VisionService,
 } from "../../../shared/services/vision.service";
-import { badRequest } from "../../../shared/utils/errors";
+import { AppError, badRequest } from "../../../shared/utils/errors";
+import { buildMasterIndex, matchDetected } from "./master-matcher";
 import { paginated, parsePagination } from "../../../shared/utils/pagination";
 import type { CurrentUser } from "../../../shared/plugins/auth.plugin";
 import type { MatchQueryInput, SearchQueryInput } from "../dto/search.dto";
@@ -49,34 +51,110 @@ export class SearchService {
     this.media = deps.media ?? mediaProcessingService;
   }
 
-  // GET /search/recipes — keyword + advanced filters, AND-combined (AC 4)
+  /**
+   * GET /search/recipes — every criterion is soft (amended 2026-07-29): one
+   * filled-in field is enough to search with, and filling in more never
+   * removes results, it only moves the percentage. Each field the caller
+   * filled in weighs the same in match_pct.
+   */
   async search(query: SearchQueryInput, user: CurrentUser) {
     const { page, limit, offset } = parsePagination(query);
     const q = query.q?.trim();
+    const ingredientIds = parseCsvIds(query.ingredient_ids);
+    const equipmentIds = parseCsvIds(query.equipment_ids);
     const filters: SearchFilters = {
       q: q || undefined,
-      ingredientIds: parseCsvIds(query.ingredient_ids),
-      equipmentIds: parseCsvIds(query.equipment_ids),
+      ingredientIds,
+      equipmentIds,
       maxCookTime: query.max_cook_time,
       skillLevelId: query.skill_level_id,
       categoryId: query.category_id,
+      minMatch: query.min_match,
     };
 
     // a real keyword is saved to recent searches automatically (AC M5)
     if (q) await this.repo.upsertRecent(user.userId, q);
 
-    // omitted sort: relevance-first when searching by keyword (decision 2026-07-10)
-    const sort = query.sort ?? (q ? "relevance" : "newest");
+    // omitted sort: best match first as soon as anything was filled in
+    const asked = this.criteriaAsked(filters);
+    const sort = query.sort ?? (asked.fields > 0 ? "match" : "newest");
     const [rows, total] = await Promise.all([
       this.repo.searchCards(filters, { sort, limit, offset }, user.userId),
       this.repo.countSearch(filters),
     ]);
     return paginated(
-      rows.map((r) => mapRecipeCard(r, user.userId, (b, p) => this.storage.publicUrl(b, p))),
+      rows.map((r) => this.mapSearchCard(r, user, asked)),
       page,
       limit,
       total,
     );
+  }
+
+  /** How much of each field the caller filled in — the denominators for the %. */
+  private criteriaAsked(filters: SearchFilters) {
+    const tokens = filters.q ? filters.q.split(/\s+/).filter(Boolean).length : 0;
+    const ing = filters.ingredientIds.length;
+    const eq = filters.equipmentIds.length;
+    const fields =
+      (tokens > 0 ? 1 : 0) +
+      (ing + eq > 0 ? 1 : 0) +
+      (filters.maxCookTime != null ? 1 : 0) +
+      (filters.skillLevelId != null ? 1 : 0) +
+      (filters.categoryId != null ? 1 : 0);
+    return {
+      tokens,
+      ing,
+      eq,
+      cookTime: filters.maxCookTime != null,
+      skill: filters.skillLevelId != null,
+      category: filters.categoryId != null,
+      fields,
+    };
+  }
+
+  /**
+   * Coverage of what the caller asked for. Per field: matched ÷ asked (or
+   * 100/0 for the single-value ones); overall: the mean of the fields that
+   * were filled in, so 10 ingredients still count as one field, same as q.
+   */
+  private mapSearchCard(
+    row: SearchCardRow,
+    user: CurrentUser,
+    asked: ReturnType<SearchService["criteriaAsked"]>,
+  ) {
+    const pct = (matched: number, total: number) => (100 * matched) / total;
+    const stat = (matched: number, total: number) => ({
+      matched,
+      total,
+      pct: Math.round(pct(matched, total)),
+    });
+    const items = asked.ing + asked.eq;
+    // raw (unrounded) so the mean matches the SQL expression min_match and the
+    // "match" sort use — rounding happens once, on the way out
+    const raw = {
+      q: asked.tokens > 0 ? pct(row.qMatched, asked.tokens) : null,
+      items: items > 0 ? pct(row.ingMatched + row.eqMatched, items) : null,
+      skill_level: asked.skill ? 100 * row.skillMatched : null,
+      category: asked.category ? 100 * row.categoryMatched : null,
+      cook_time: asked.cookTime ? 100 * row.cookTimeMatched : null,
+    };
+    const filled = Object.values(raw).filter((p): p is number => p !== null);
+    const round = (p: number | null) => (p === null ? null : Math.round(p));
+    return {
+      ...mapRecipeCard(row, user.userId, (b, p) => this.storage.publicUrl(b, p)),
+      criteria_match: {
+        q: round(raw.q),
+        items: round(raw.items),
+        skill_level: round(raw.skill_level),
+        category: round(raw.category),
+        cook_time: round(raw.cook_time),
+      },
+      ingredient_match: asked.ing > 0 ? stat(row.ingMatched, asked.ing) : null,
+      equipment_match: asked.eq > 0 ? stat(row.eqMatched, asked.eq) : null,
+      match_pct: filled.length
+        ? Math.round(filled.reduce((a, b) => a + b, 0) / filled.length)
+        : null,
+    };
   }
 
   /**
@@ -84,6 +162,11 @@ export class SearchService {
    * rank published recipes by how much of each recipe I can cover.
    * % per dimension = matched ÷ recipe total; match_pct = average of the
    * provided dimensions; recipes need ≥ 1 matched item, sorted best-first.
+   *
+   * q / max_cook_time / skill_level_id / category_id (2026-07-29) narrow that
+   * set as HARD filters and never enter match_pct — a pantry list is still
+   * required, and a keyword here is not saved to recent searches (that stays a
+   * /search/recipes behaviour).
    */
   async match(query: MatchQueryInput, user: CurrentUser) {
     const ingredientIds = parseCsvIds(query.ingredient_ids);
@@ -96,7 +179,15 @@ export class SearchService {
     }
 
     const { page, limit, offset } = parsePagination(query);
-    const input = { ingredientIds, equipmentIds, minMatch: query.min_match };
+    const input = {
+      ingredientIds,
+      equipmentIds,
+      minMatch: query.min_match,
+      q: query.q?.trim() || undefined,
+      maxCookTime: query.max_cook_time,
+      skillLevelId: query.skill_level_id,
+      categoryId: query.category_id,
+    };
     const [rows, total] = await Promise.all([
       this.repo.matchCards(input, { limit, offset }, user.userId),
       this.repo.countMatch(input),
@@ -137,31 +228,49 @@ export class SearchService {
   }
 
   /**
-   * POST /search/by-image (decision 2026-07-10) — one-shot: analyze a food
-   * photo with GPT-4o-mini, then search the existing system with what was
-   * found. Keyword hits (dish name, relevance-ranked) come first, then
-   * pantry matches on the detected ingredients that exist in our DB.
+   * POST /search/by-image (decision 2026-07-10; 1–5 photos since 2026-07-29) —
+   * one-shot: analyze the photos with GPT-4o-mini, then search the existing
+   * system with what was found.
+   *
+   * One photo behaves exactly as before: dish-name keyword hits (relevance
+   * ranked) first, then pantry matches. Two or more are one basket of separate
+   * items — there is no single dish to name, so the keyword half is skipped
+   * and every card comes from the pantry match.
    */
-  async searchByImage(image: File, user: CurrentUser) {
-    // downscale before sending to the vision API — fewer tokens, same answer
-    const compressed = await this.media.processImage(image, "stepImage");
+  async searchByImage(images: File[], user: CurrentUser) {
+    // downscale before sending to the vision API — fewer tokens, same answer.
+    // All images are processed before the call so a bad one fails the request
+    // without spending money on the others.
+    // allSettled, not all: with two bad photos Promise.all surfaces whichever
+    // lost the race, and the message names a position — so report the first
+    // failure by index instead
+    const settled = await Promise.allSettled(
+      images.map((image) => this.media.processImage(image, "stepImage")),
+    );
+    const failedAt = settled.findIndex((r) => r.status === "rejected");
+    if (failedAt !== -1) {
+      const reason = (settled[failedAt] as PromiseRejectedResult).reason;
+      const detail = reason instanceof AppError ? reason.message : "unsupported or corrupt image";
+      throw badRequest(
+        `Image ${failedAt + 1} of ${images.length} could not be processed: ${detail}`,
+        reason instanceof AppError ? reason.code : "INVALID_IMAGE",
+      );
+    }
+    const compressed = settled.map((r) => (r as PromiseFulfilledResult<File>).value);
     const analysis = await this.vision.analyzeFood(compressed);
 
-    // map detected ingredient/equipment names (either language) onto our rows
-    const matched: { ingredientId: number; name: string }[] = [];
-    for (const ing of analysis.ingredients) {
-      const row = await this.repo.findIngredientByAnyName([ing.en, ing.th]);
-      if (row && !matched.some((m) => m.ingredientId === row.ingredientId)) {
-        matched.push(row);
-      }
-    }
-    const matchedEquipment: { equipmentId: number; name: string }[] = [];
-    for (const eq of analysis.equipment) {
-      const row = await this.repo.findEquipmentByAnyName([eq.en, eq.th]);
-      if (row && !matchedEquipment.some((m) => m.equipmentId === row.equipmentId)) {
-        matchedEquipment.push(row);
-      }
-    }
+    // map detected names (either language) onto master rows — whole tables
+    // pulled once, then matched in memory (2026-07-29). One detected name can
+    // now resolve to several rows: "egg" reaches both Egg and Eggs.
+    const [ingredientRows, equipmentRows] = await Promise.all([
+      this.repo.listActiveIngredients(),
+      this.repo.listActiveEquipment(),
+    ]);
+    const matched = matchDetected(buildMasterIndex(ingredientRows), analysis.ingredients);
+    const matchedEquipment = matchDetected(
+      buildMasterIndex(equipmentRows),
+      analysis.equipment,
+    );
 
     const LIMIT = 20;
     const publicUrl: Parameters<typeof mapRecipeCard>[2] = (b, p) =>
@@ -169,17 +278,20 @@ export class SearchService {
 
     // 1) dish-name keyword search (relevance-ranked)
     const dishQuery = analysis.dish?.th || analysis.dish?.en || undefined;
+    // strictKeyword keeps the pre-2026-07-29 hard AND on q: a photo search must
+    // find *this dish*, not every recipe sharing one word with its name — which
+    // is also what lets the cards below claim match_pct: 100 honestly
     const keywordRows = dishQuery
       ? await this.repo.searchCards(
-          { q: dishQuery, ingredientIds: [], equipmentIds: [] },
+          { q: dishQuery, ingredientIds: [], equipmentIds: [], strictKeyword: true },
           { sort: "relevance", limit: LIMIT, offset: 0 },
           user.userId,
         )
       : [];
 
     // 2) pantry match on the detected ingredients + equipment
-    const ingredientIds = matched.map((m) => m.ingredientId);
-    const equipmentIds = matchedEquipment.map((m) => m.equipmentId);
+    const ingredientIds = matched.map((m) => m.id);
+    const equipmentIds = matchedEquipment.map((m) => m.id);
     const matchRows =
       ingredientIds.length || equipmentIds.length
         ? await this.repo.matchCards(
@@ -243,12 +355,12 @@ export class SearchService {
         dish_name: analysis.dish,
         ingredients_detected: analysis.ingredients,
         ingredients_matched: matched.map((m) => ({
-          ingredient_id: m.ingredientId,
+          ingredient_id: m.id,
           name: m.name,
         })),
         equipment_detected: analysis.equipment,
         equipment_matched: matchedEquipment.map((m) => ({
-          equipment_id: m.equipmentId,
+          equipment_id: m.id,
           name: m.name,
         })),
       },

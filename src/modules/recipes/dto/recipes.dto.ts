@@ -5,8 +5,15 @@ import { PaginationQueryDTO } from "../../../shared/utils/pagination";
 // Request DTOs (doc/api/03-recipes.md)
 // ============================================================================
 
+/** Plain ORDER BY sorts — one SQL expression each (SORT_ORDER in the repo). */
 export const RECIPE_SORTS = ["newest", "most_liked", "most_favorited"] as const;
 export type RecipeSort = (typeof RECIPE_SORTS)[number];
+
+/** Feed sorts as the client sees them: the plain ones plus the personalized
+ *  "recommended" (ADR-013), which needs the caller's affinity profile and so
+ *  cannot be a SORT_ORDER entry. */
+export const FEED_SORTS = [...RECIPE_SORTS, "recommended"] as const;
+export type FeedSort = (typeof FEED_SORTS)[number];
 
 /** ADR-005 — recipe.status check constraint. Stored as plain `text` in the DB
  *  (see doc/supabase/001_schema.sql), so repositories read it back as
@@ -29,7 +36,7 @@ export const FeedQueryDTO = t.Composite([
   t.Object({
     sort: t.Optional(
       t.Union(
-        RECIPE_SORTS.map((s) => t.Literal(s)),
+        FEED_SORTS.map((s) => t.Literal(s)),
         { default: "newest" },
       ),
     ),

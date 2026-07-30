@@ -38,7 +38,10 @@ export const recipesController = new Elysia({ prefix: "/recipes" })
     detail: {
       tags: ["Recipes"],
       summary: "Home feed",
-      description: "Published recipes; sort=newest|most_liked|most_favorited (default newest).",
+      description:
+        "Published recipes; sort=newest|most_liked|most_favorited|recommended (default newest). " +
+        "recommended personalizes the order from the caller's own recipes, favorites and likes " +
+        "(ADR-013) and hides their own posts and already-favorited recipes.",
     },
   })
 
