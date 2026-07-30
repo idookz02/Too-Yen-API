@@ -11,6 +11,7 @@ import {
   masterTier,
   recipe,
   recipeCookingMethod,
+  recipeCookProgress,
   recipeEquipment,
   recipeFavorite,
   recipeIngredient,
@@ -37,6 +38,7 @@ import { badRequest } from "../../../shared/utils/errors";
 
 export type RecipeRow = typeof recipe.$inferSelect;
 export type MediaRow = typeof recipeMedia.$inferSelect;
+export type CookProgressRow = typeof recipeCookProgress.$inferSelect;
 
 export type CardRow = {
   recipeId: number;
@@ -836,6 +838,103 @@ export class RecipesRepository {
         .where(eq(masterCookingMethod.cookingMethodId, row.id));
     }
     return row.id;
+  }
+
+  // ===== cook mode (ADR-014) =====
+
+  /**
+   * Step numbers in display order with their ordinal position. `steps_viewed`
+   * counts ordinals, not step_number: cooking_step only guarantees uniqueness,
+   * so a recipe numbered 1,2,5 must still be completable.
+   */
+  async listStepOrdinals(
+    recipeId: number,
+    executor: Executor = db,
+  ): Promise<{ stepNumber: number; ordinal: number }[]> {
+    const rows = await executor
+      .select({
+        stepNumber: cookingStep.stepNumber,
+        ordinal: sql<number>`row_number() over (order by ${cookingStep.stepNumber} asc)`.mapWith(Number),
+      })
+      .from(cookingStep)
+      .where(eq(cookingStep.recipeId, recipeId))
+      .orderBy(asc(cookingStep.stepNumber));
+    return rows;
+  }
+
+  async findCookProgress(
+    recipeId: number,
+    userId: number,
+    executor: Executor = db,
+  ): Promise<CookProgressRow | null> {
+    const [row] = await executor
+      .select()
+      .from(recipeCookProgress)
+      .where(
+        and(
+          eq(recipeCookProgress.recipeId, recipeId),
+          eq(recipeCookProgress.userId, userId),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  /** Upsert the high-water mark. `greatest` keeps re-reading an earlier step from
+   *  moving progress backwards, which makes the call idempotent. */
+  async upsertStepsViewed(
+    recipeId: number,
+    userId: number,
+    stepsViewed: number,
+    executor: Executor = db,
+  ): Promise<CookProgressRow> {
+    const [row] = await executor
+      .insert(recipeCookProgress)
+      .values({ recipeId, userId, stepsViewed })
+      .onConflictDoUpdate({
+        target: [recipeCookProgress.recipeId, recipeCookProgress.userId],
+        set: {
+          stepsViewed: sql`greatest(${recipeCookProgress.stepsViewed}, ${stepsViewed})`,
+        },
+      })
+      .returning();
+    if (!row) throw new Error("upsertStepsViewed returned no row");
+    return row;
+  }
+
+  /** Stamp completion. The DB trigger awards the points to both sides — nothing
+   *  in the app writes tier_points (ADR-012). */
+  async markCookCompleted(
+    recipeId: number,
+    userId: number,
+    executor: Executor = db,
+  ): Promise<CookProgressRow> {
+    const [row] = await executor
+      .update(recipeCookProgress)
+      .set({ completedAt: new Date() })
+      .where(
+        and(
+          eq(recipeCookProgress.recipeId, recipeId),
+          eq(recipeCookProgress.userId, userId),
+        ),
+      )
+      .returning();
+    if (!row) throw new Error("markCookCompleted found no progress row");
+    return row;
+  }
+
+  /** Tier as the trigger left it, for the completion response. */
+  async findUserTier(
+    userId: number,
+    executor: Executor = db,
+  ): Promise<{ tierPoints: number; tierName: string | null } | null> {
+    const [row] = await executor
+      .select({ tierPoints: users.tierPoints, tierName: masterTier.name })
+      .from(users)
+      .leftJoin(masterTier, eq(users.tierId, masterTier.tierId))
+      .where(eq(users.userId, userId))
+      .limit(1);
+    return row ?? null;
   }
 
   // ===== completeness (publish + integrity guards) =====

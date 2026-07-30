@@ -4,6 +4,10 @@ import { badRequest } from "../../shared/utils/errors";
 import { recipesService } from "./services/recipes.service";
 import {
   AddMediaDTO,
+  CookCompleteDTO,
+  CookModeDTO,
+  CookProgressDTO,
+  CookStepParams,
   FeedQueryDTO,
   FeedResponseDTO,
   MediaIdParams,
@@ -56,6 +60,63 @@ export const recipesController = new Elysia({ prefix: "/recipes" })
         tags: ["Recipes"],
         summary: "Recipe detail",
         description: "draft/private → owner only (403 FORBIDDEN).",
+      },
+    },
+  )
+
+  // ===== cook mode (ADR-014) =====
+
+  // GET /recipes/{id}/cook — step-by-step view + my progress
+  .get(
+    "/:id/cook",
+    ({ params, currentUser }) => recipesService.getCookMode(params.id, currentUser),
+    {
+      params: RecipeIdParams,
+      response: { 200: CookModeDTO },
+      detail: {
+        tags: ["Recipes"],
+        summary: "Cook mode",
+        description:
+          "Ingredients + steps + the caller's progress. Read-only: no progress row is " +
+          "created here (it appears on the first PUT). draft/private → owner only.",
+      },
+    },
+  )
+
+  // PUT /recipes/{id}/cook/steps/{stepNumber} — mark a step viewed
+  .put(
+    "/:id/cook/steps/:stepNumber",
+    ({ params, currentUser }) =>
+      recipesService.markCookStepViewed(params.id, params.stepNumber, currentUser),
+    {
+      params: CookStepParams,
+      response: { 200: CookProgressDTO },
+      detail: {
+        tags: ["Recipes"],
+        summary: "Mark a cook step as viewed",
+        description:
+          "Idempotent; only the next unseen step is accepted (jumping ahead → 400 " +
+          "STEP_SKIPPED, which is what keeps the completion award from being farmed). " +
+          "Progress counts ordinal positions, so step numbers with gaps still work.",
+      },
+    },
+  )
+
+  // POST /recipes/{id}/cook/complete — confirm the dish is done
+  .post(
+    "/:id/cook/complete",
+    ({ params, currentUser }) => recipesService.completeCook(params.id, currentUser),
+    {
+      params: RecipeIdParams,
+      response: { 200: CookCompleteDTO },
+      detail: {
+        tags: ["Recipes"],
+        summary: "Confirm the dish is cooked",
+        description:
+          "Requires every step to have been viewed (400 STEPS_INCOMPLETE otherwise). " +
+          "Awards 30 tier points to the author and 30 to the cook via a DB trigger " +
+          "(ADR-014); once per (recipe, user). Cooking your own recipe awards nothing, " +
+          "and a repeat call is a 200 no-op with points_awarded: 0.",
       },
     },
   )

@@ -1,7 +1,7 @@
 # Too-Yen — Data Dictionary (English)
 
 References: `too-yen-erd.mermaid`, ADR-001 – ADR-012 | Last updated 2026-07-09
-Status: deployed on Supabase project `too-yen` (17 tables) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
+Status: deployed on Supabase project `too-yen` (18 tables — `recipe_cook_progress` added by `011_cook_progress.sql`) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
 
 Conventions: PK = Primary Key, FK = Foreign Key, UK = Unique | FK ON DELETE behavior noted per table
 
@@ -247,3 +247,19 @@ FK behavior: recipe_id CASCADE; user_id CASCADE
 
 Constraints: *UNIQUE(user_id, keyword)
 FK behavior: user_id CASCADE
+
+---
+
+## 14. recipe_cook_progress — Cook mode progress + completion (ADR-014)
+
+| Column | Type | Null | Key | Description |
+|--------|------|------|-----|-------------|
+| recipe_id | BIGINT | NO | PK, FK → recipe | Recipe being cooked |
+| user_id | BIGINT | NO | PK, FK → users | The cook |
+| steps_viewed | INT | NO | | Steps viewed in ORDINAL order (by step_number asc), not raw step_number; high-water mark, never decreases |
+| started_at | DATETIME | NO | | First step marked (the row is not created by reading cook mode) |
+| updated_at | DATETIME | NO | | Shared set_updated_at() trigger |
+| completed_at | DATETIME | YES | | Set on confirm; awards 30 tier points to the author and 30 to the cook (self-completion earns nothing) |
+
+Constraints: PK(recipe_id, user_id) — the award is once per (recipe, user), so re-cooking cannot farm points | partial indexes on (recipe_id) and (user_id) WHERE completed_at IS NOT NULL feed recalc_user_tier()
+FK behavior: recipe_id CASCADE; user_id CASCADE — a deleted completion takes its 30+30 with it (trigger recalcs both sides)

@@ -203,6 +203,13 @@ export const StepImageParams = t.Object({
 
 export const StepImageBodyDTO = t.Object({ file: t.File({ type: "image" }) });
 
+/** Cook mode (ADR-014): the path carries a real step_number; the server maps it
+ *  to its ordinal position, which is what progress counts. */
+export const CookStepParams = t.Object({
+  id: t.Numeric({ minimum: 1 }),
+  stepNumber: t.Numeric({ minimum: 1 }),
+});
+
 // ============================================================================
 // Response DTOs
 // ============================================================================
@@ -278,6 +285,56 @@ export const FeedResponseDTO = t.Object({
     total: t.Number(),
     total_pages: t.Number(),
   }),
+});
+
+// ===== cook mode (ADR-014) =====
+
+const CookStepDTO = t.Object({
+  step_number: t.Number(),
+  instruction: t.String(),
+  duration_minutes: NullableNumber,
+  image_url: NullableString,
+});
+
+export const CookProgressDTO = t.Object({
+  /** Steps viewed in order — an ordinal count, not a step_number. */
+  steps_viewed: t.Number(),
+  total_steps: t.Number(),
+  /** Where the client should resume; null once every step has been viewed. */
+  resume_step_number: NullableNumber,
+  completed_at: NullableString,
+});
+
+export const CookModeDTO = t.Object({
+  recipe_id: t.Number(),
+  recipe_name: NullableString,
+  cover_image_url: NullableString,
+  cook_time_minutes: NullableNumber,
+  servings: NullableNumber,
+  author: t.Object({
+    user_id: t.Number(),
+    display_name: t.String(),
+    tier_name: NullableString,
+  }),
+  ingredients: t.Array(
+    t.Object({
+      ingredient_id: t.Number(),
+      name: t.String(),
+      amount: NullableNumber,
+      unit: NullableIdName,
+      sort_order: t.Number(),
+    }),
+  ),
+  steps: t.Array(CookStepDTO),
+  progress: CookProgressDTO,
+});
+
+export const CookCompleteDTO = t.Object({
+  progress: CookProgressDTO,
+  /** 30, or 0 when nothing was awarded (own recipe, or already completed). */
+  points_awarded: t.Number(),
+  /** The cook's own tier after the DB trigger ran. */
+  tier: t.Object({ tier_points: t.Number(), tier_name: NullableString }),
 });
 
 export const MediaResponseDTO = t.Object({

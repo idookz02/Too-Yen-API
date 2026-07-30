@@ -118,6 +118,18 @@ Errors: `400 INCOMPLETE_RECIPE` — `details` lists missing fields (AC M2-2)
 Hard delete + cascade (comments/likes/favorites/saved — AC M3-7); backend also deletes storage files (ADR-009)
 Response `204`
 
+## Cook mode (decision 2026-07-30, ADR-014)
+
+Walk a recipe one step at a time, then confirm the dish is done. Visibility is the detail-page rule: published, or your own draft/private (`403 FORBIDDEN` otherwise).
+
+`progress` = `{ steps_viewed, total_steps, resume_step_number, completed_at }`. **`steps_viewed` counts ordinal positions** (1st, 2nd, … by `step_number` asc), not raw `step_number` — step numbers are unique but not guaranteed contiguous. `resume_step_number` is the next step to show, `null` once all are viewed.
+
+- **GET /recipes/{id}/cook** — `200`: `recipe_id`, `recipe_name`, `cover_image_url`, `cook_time_minutes`, `servings`, `author`, `ingredients[]`, `steps[]` (`step_number`, `instruction`, `duration_minutes`, `image_url`), `progress`. Read-only — no progress row is created here.
+- **PUT /recipes/{id}/cook/steps/{step_number}** — mark a step viewed. `200`: `progress`. Idempotent, and progress never moves backwards. Only the next unseen step is accepted → `400 STEP_SKIPPED` when jumping ahead; a `step_number` the recipe does not have → `400 VALIDATION_ERROR`. First call creates the progress row (so `started_at` = first step marked).
+- **POST /recipes/{id}/cook/complete** — confirm. `200`: `{ progress, points_awarded, tier: { tier_points, tier_name } }` (`tier` is the *caller's*). Errors: `400 STEPS_INCOMPLETE` when a step is still unseen or the recipe has no steps.
+
+**Points (ADR-014, amends ADR-012):** confirming awards **30 tier points to the author and 30 to the cook**, once per (recipe, user) — a repeat call is a `200` no-op with `points_awarded: 0`. Cooking your own recipe records progress but awards nothing (`points_awarded: 0`), mirroring the self-like/self-favorite exclusion. Points come from a DB trigger counting completion rows, so deleting a completion lowers both scores again. There is no reset endpoint.
+
 ## Media
 
 - **POST /recipes/{id}/media** — `multipart`: `file`*, `type=image|video`, `is_cover`, `sort_order` | second video → `409 VIDEO_LIMIT`; a new `is_cover=true` unsets the previous cover

@@ -418,6 +418,97 @@ section("recommended feed (ADR-013)");
   }
 }
 
+section("cook mode + completion points (ADR-014)");
+{
+  const { db } = await import("../src/db");
+  const { sql } = await import("drizzle-orm");
+  const whoami = await api("/users/me", { token });
+  const cookId = Number(whoami.data.user_id);
+
+  // tier_points of another user is not exposed by any endpoint, and there is no
+  // reset route — both assertions below need the DB directly.
+  const pointsOf = async (userId: number): Promise<number> => {
+    const rows = (await db.execute(
+      sql`select tier_points from users where user_id = ${userId}`,
+    )) as unknown as { tier_points: number }[];
+    return Number(rows[0]?.tier_points ?? 0);
+  };
+
+  // find someone else's published recipe that actually has steps
+  const list = await api("/recipes?sort=newest&limit=20", { token });
+  type FeedCard = { recipe_id: number; author: { user_id: number } };
+  let target: { recipeId: number; authorId: number; steps: number[] } | null = null;
+  for (const card of (list.data.data ?? []) as FeedCard[]) {
+    if (card.author.user_id === cookId) continue;
+    const cook = await api(`/recipes/${card.recipe_id}/cook`, { token });
+    const steps: number[] = (cook.data.steps ?? []).map((s: { step_number: number }) => s.step_number);
+    if (cook.status === 200 && steps.length >= 2) {
+      target = { recipeId: card.recipe_id, authorId: card.author.user_id, steps };
+      ok("cook mode -> 200 with steps, ingredients and zeroed progress",
+        Array.isArray(cook.data.ingredients) &&
+          cook.data.progress.steps_viewed === 0 &&
+          cook.data.progress.total_steps === steps.length &&
+          cook.data.progress.resume_step_number === steps[0],
+        cook.data.progress);
+      break;
+    }
+  }
+  ok("found another user's published recipe with >= 2 steps", target !== null);
+
+  if (target) {
+    const { recipeId: cookRecipeId, authorId, steps } = target;
+    const cookBefore = await pointsOf(cookId);
+    const authorBefore = await pointsOf(authorId);
+
+    const skipped = await api(`/recipes/${cookRecipeId}/cook/steps/${steps[steps.length - 1]}`, {
+      method: "PUT",
+      token,
+    });
+    ok("jumping to the last step -> 400 STEP_SKIPPED",
+      skipped.status === 400 && skipped.data.error?.code === "STEP_SKIPPED", skipped.data);
+
+    const early = await api(`/recipes/${cookRecipeId}/cook/complete`, { method: "POST", token });
+    ok("confirming before viewing every step -> 400 STEPS_INCOMPLETE",
+      early.status === 400 && early.data.error?.code === "STEPS_INCOMPLETE", early.data);
+
+    for (const n of steps) {
+      const marked = await api(`/recipes/${cookRecipeId}/cook/steps/${n}`, { method: "PUT", token });
+      if (marked.status !== 200) ok(`mark step ${n} -> 200`, false, marked.data);
+    }
+    const walked = await api(`/recipes/${cookRecipeId}/cook`, { token });
+    ok("progress reaches every step and resume_step_number clears",
+      walked.data.progress.steps_viewed === steps.length &&
+        walked.data.progress.resume_step_number === null, walked.data.progress);
+
+    const done = await api(`/recipes/${cookRecipeId}/cook/complete`, { method: "POST", token });
+    ok("complete -> 200 with points_awarded 30",
+      done.status === 200 && done.data.points_awarded === 30 && done.data.progress.completed_at,
+      done.data);
+
+    const cookAfter = await pointsOf(cookId);
+    const authorAfter = await pointsOf(authorId);
+    console.log(`  cook ${cookBefore} -> ${cookAfter}, author ${authorBefore} -> ${authorAfter}`);
+    ok("the cook earned exactly 30 tier points", cookAfter === cookBefore + 30, { cookBefore, cookAfter });
+    ok("the author earned exactly 30 tier points", authorAfter === authorBefore + 30, { authorBefore, authorAfter });
+    ok("the response reports the cook's new tier_points", done.data.tier.tier_points === cookAfter, done.data.tier);
+
+    const again = await api(`/recipes/${cookRecipeId}/cook/complete`, { method: "POST", token });
+    ok("confirming twice -> 200 no-op, 0 points",
+      again.status === 200 && again.data.points_awarded === 0 &&
+        (await pointsOf(cookId)) === cookAfter, again.data);
+
+    // deleting the row must take its 30+30 with it — this is the state-based
+    // invariant ADR-012 exists to protect, and the cook side is what 010 missed
+    await db.execute(
+      sql`delete from recipe_cook_progress where recipe_id = ${cookRecipeId} and user_id = ${cookId}`,
+    );
+    const cookReverted = await pointsOf(cookId);
+    const authorReverted = await pointsOf(authorId);
+    ok("deleting the completion reverts the cook's points", cookReverted === cookBefore, { cookBefore, cookReverted });
+    ok("deleting the completion reverts the author's points", authorReverted === authorBefore, { authorBefore, authorReverted });
+  }
+}
+
 section("profile");
 {
   const me = await api("/users/me", { token });
