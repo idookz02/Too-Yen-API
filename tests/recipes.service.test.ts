@@ -13,6 +13,7 @@ import type {
 } from "../src/modules/recipes/recommend";
 import type {
   CardRow,
+  CookProgressRow,
   EquipmentInput,
   IngredientInput,
   MediaRow,
@@ -39,6 +40,10 @@ type State = {
   affinitySeeds: AffinitySeedRow[];
   ingredientDf: Map<number, number>;
   recommendedWith: AffinityProfile[];
+  /** cook mode (ADR-014), keyed "recipeId:userId"; tier points stand in for the
+   *  DB trigger so the completion response can be asserted. */
+  cookProgress: Map<string, CookProgressRow>;
+  tierPoints: Map<number, number>;
 };
 
 const emptyState = (): State => ({
@@ -54,6 +59,8 @@ const emptyState = (): State => ({
   affinitySeeds: [],
   ingredientDf: new Map(),
   recommendedWith: [],
+  cookProgress: new Map(),
+  tierPoints: new Map(),
 });
 
 const makeRow = (over: Partial<RecipeRow> = {}): RecipeRow => ({
@@ -139,6 +146,47 @@ function makeRepo(state: State) {
     countRecommendable: async (userId: number) =>
       [...state.recipes.values()].filter((r) => r.status === "published" && r.userId !== userId)
         .length,
+    // ===== cook mode (ADR-014) =====
+    listStepOrdinals: async (id: number) =>
+      (state.steps.get(id) ?? [])
+        .map((s) => s.step_number)
+        .sort((a, b) => a - b)
+        .map((stepNumber, idx) => ({ stepNumber, ordinal: idx + 1 })),
+    findCookProgress: async (id: number, userId: number) =>
+      state.cookProgress.get(`${id}:${userId}`) ?? null,
+    upsertStepsViewed: async (id: number, userId: number, stepsViewed: number) => {
+      const key = `${id}:${userId}`;
+      const existing = state.cookProgress.get(key);
+      const row = {
+        recipeId: id,
+        userId,
+        // greatest() in SQL — the high-water mark never moves backwards
+        stepsViewed: Math.max(existing?.stepsViewed ?? 0, stepsViewed),
+        startedAt: existing?.startedAt ?? new Date(),
+        updatedAt: new Date(),
+        completedAt: existing?.completedAt ?? null,
+      };
+      state.cookProgress.set(key, row);
+      return row;
+    },
+    markCookCompleted: async (id: number, userId: number) => {
+      const key = `${id}:${userId}`;
+      const existing = state.cookProgress.get(key);
+      if (!existing) throw new Error("markCookCompleted found no progress row");
+      const row = { ...existing, completedAt: new Date() };
+      state.cookProgress.set(key, row);
+      // the real award comes from a DB trigger; mirror it so the response is realistic
+      const owner = state.recipes.get(id)?.userId;
+      if (owner != null && owner !== userId) {
+        state.tierPoints.set(userId, (state.tierPoints.get(userId) ?? 0) + 30);
+        state.tierPoints.set(owner, (state.tierPoints.get(owner) ?? 0) + 30);
+      }
+      return row;
+    },
+    findUserTier: async (userId: number) => ({
+      tierPoints: state.tierPoints.get(userId) ?? 0,
+      tierName: "Bronze",
+    }),
     findCardById: async (id: number, userId: number) => {
       const row = state.recipes.get(id);
       return row ? cardOf(row, userId) : null;
@@ -694,6 +742,108 @@ describe("getFeed", () => {
     expect(mine.pagination.total).toBe(0);
     const theirs = await service.getFeed({ sort: "recommended" }, stranger);
     expect(theirs.data).toHaveLength(1);
+  });
+});
+
+// ===== cook mode (ADR-014) =====
+
+describe("cook mode", () => {
+  /** Steps numbered with a gap — nothing enforces contiguity, so ordinals are
+   *  what progress counts. */
+  const seedGappy = () => {
+    seedComplete(state, { status: "published", publishedAt: new Date() });
+    state.steps.set(1, [
+      { step_number: 1, instruction: "Boil", imagePath: null },
+      { step_number: 2, instruction: "Season", imagePath: null },
+      { step_number: 5, instruction: "Plate", imagePath: null },
+    ]);
+  };
+
+  it("returns steps, ingredients and empty progress without creating a row", async () => {
+    seedGappy();
+    const res = await service.getCookMode(1, stranger);
+    expect(res.steps.map((s) => s.step_number)).toEqual([1, 2, 5]);
+    expect(res.ingredients).toHaveLength(1);
+    expect(res.progress).toMatchObject({
+      steps_viewed: 0,
+      total_steps: 3,
+      resume_step_number: 1,
+      completed_at: null,
+    });
+    expect(state.cookProgress.size).toBe(0);
+  });
+
+  it("403 on someone else's draft, same rule as the detail page", async () => {
+    seedComplete(state); // draft, authored by user 1
+    await expectAppError(() => service.getCookMode(1, stranger), 403, "FORBIDDEN");
+  });
+
+  it("walks gapped step numbers to completion (ordinals, not step_number)", async () => {
+    seedGappy();
+    expect((await service.markCookStepViewed(1, 1, stranger)).steps_viewed).toBe(1);
+    expect((await service.markCookStepViewed(1, 2, stranger)).resume_step_number).toBe(5);
+    const last = await service.markCookStepViewed(1, 5, stranger);
+    expect(last).toMatchObject({ steps_viewed: 3, resume_step_number: null });
+    const done = await service.completeCook(1, stranger);
+    expect(done.points_awarded).toBe(30);
+    expect(done.progress.completed_at).not.toBeNull();
+  });
+
+  it("STEP_SKIPPED when jumping past the next unseen step", async () => {
+    seedGappy();
+    await expectAppError(
+      () => service.markCookStepViewed(1, 5, stranger),
+      400,
+      "STEP_SKIPPED",
+    );
+  });
+
+  it("a step_number the recipe does not have is a 400", async () => {
+    seedGappy();
+    await expectAppError(
+      () => service.markCookStepViewed(1, 3, stranger),
+      400,
+      "VALIDATION_ERROR",
+    );
+  });
+
+  it("re-reading an earlier step does not move progress backwards", async () => {
+    seedGappy();
+    await service.markCookStepViewed(1, 1, stranger);
+    await service.markCookStepViewed(1, 2, stranger);
+    const back = await service.markCookStepViewed(1, 1, stranger);
+    expect(back.steps_viewed).toBe(2);
+  });
+
+  it("STEPS_INCOMPLETE when confirming before every step was viewed", async () => {
+    seedGappy();
+    await service.markCookStepViewed(1, 1, stranger);
+    await expectAppError(() => service.completeCook(1, stranger), 400, "STEPS_INCOMPLETE");
+  });
+
+  it("STEPS_INCOMPLETE for a recipe with no steps at all", async () => {
+    seedComplete(state, { status: "published", publishedAt: new Date() });
+    state.steps.set(1, []);
+    await expectAppError(() => service.completeCook(1, stranger), 400, "STEPS_INCOMPLETE");
+  });
+
+  it("confirming twice is a no-op worth 0 points", async () => {
+    seedGappy();
+    for (const n of [1, 2, 5]) await service.markCookStepViewed(1, n, stranger);
+    const first = await service.completeCook(1, stranger);
+    const again = await service.completeCook(1, stranger);
+    expect(first.points_awarded).toBe(30);
+    expect(again.points_awarded).toBe(0);
+    expect(again.progress.completed_at).toBe(first.progress.completed_at);
+    expect(again.tier.tier_points).toBe(first.tier.tier_points);
+  });
+
+  it("cooking your own recipe awards nothing", async () => {
+    seedGappy(); // authored by user 1 = owner
+    for (const n of [1, 2, 5]) await service.markCookStepViewed(1, n, owner);
+    const res = await service.completeCook(1, owner);
+    expect(res.points_awarded).toBe(0);
+    expect(res.progress.completed_at).not.toBeNull(); // progress is still recorded
   });
 });
 

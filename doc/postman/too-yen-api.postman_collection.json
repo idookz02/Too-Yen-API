@@ -696,6 +696,130 @@
           "response": []
         },
         {
+          "name": "Cook mode",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ingredients + steps + the caller's progress (ADR-014). Read-only; no progress row is created here.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/:id/cook",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes",
+                ":id",
+                "cook"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "<id>"
+                }
+              ],
+              "query": []
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mark cook step viewed",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "description": "Only the next unseen step is accepted (jumping ahead -> 400 STEP_SKIPPED). Idempotent; progress counts ordinal positions, so gapped step numbers work.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/:id/cook/steps/:stepNumber",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes",
+                ":id",
+                "cook",
+                "steps",
+                ":stepNumber"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "<id>"
+                },
+                {
+                  "key": "stepNumber",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm cooked (awards 30 + 30 points)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "description": "Requires every step viewed (400 STEPS_INCOMPLETE otherwise). Awards 30 tier points to the author and 30 to the cook via a DB trigger, once per (recipe, user); own recipe awards nothing and a repeat call is a 200 no-op with points_awarded 0.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/:id/cook/complete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes",
+                ":id",
+                "cook",
+                "complete"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "<id>"
+                }
+              ],
+              "query": []
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Edit recipe (multipart)",
           "request": {
             "method": "PATCH",

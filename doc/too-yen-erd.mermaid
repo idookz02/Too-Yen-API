@@ -149,11 +149,22 @@ erDiagram
         DATETIME searched_at
     }
 
+    recipe_cook_progress {
+        BIGINT recipe_id PK, FK "ON DELETE CASCADE"
+        BIGINT user_id PK, FK "ON DELETE CASCADE"
+        INT steps_viewed "ordinal high-water mark"
+        DATETIME started_at
+        DATETIME updated_at
+        DATETIME completed_at "set on confirm; 30 points to author + 30 to cook"
+    }
+
     users ||--o{ recipe : "owns"
     users ||--o{ comment : "writes"
     users ||--o{ recipe_like : "likes"
     users ||--o{ recipe_favorite : "saves"
     users ||--o{ recent_search : "has"
+    users ||--o{ recipe_cook_progress : "cooks"
+    recipe ||--o{ recipe_cook_progress : "cooked in"
 
     recipe ||--o{ recipe_ingredient : "contains"
     ingredient ||--o{ recipe_ingredient : "used in"

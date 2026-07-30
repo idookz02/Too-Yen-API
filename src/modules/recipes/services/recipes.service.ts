@@ -2,6 +2,7 @@ import {
   recipesRepository,
   type CardRow,
   type Completeness,
+  type CookProgressRow,
   type RecipesRepository,
 } from "../repositories/recipes.repository";
 import {
@@ -15,6 +16,7 @@ import {
   type MediaProcessingService,
 } from "../../../shared/services/media-processing.service";
 import { mapRecipeCard } from "./recipe-card";
+import { COOK_COMPLETION_POINTS } from "../cook";
 import {
   buildAffinityProfile,
   EMPTY_AFFINITY_PROFILE,
@@ -118,6 +120,135 @@ export class RecipesService {
       throw forbidden("Draft/private recipes are visible to the owner only", "FORBIDDEN");
     }
     return this.buildDetail(card, user);
+  }
+
+  // ===== cook mode (ADR-014) =====
+
+  /** Cook mode reads a recipe the same way the detail page does: published, or
+   *  your own draft/private. */
+  private async requireCookableCard(recipeId: number, user: CurrentUser) {
+    const card = await this.repo.findCardById(recipeId, user.userId);
+    if (!card) throw notFound("Recipe not found", "RECIPE_NOT_FOUND");
+    if (card.status !== "published" && card.authorId !== user.userId) {
+      throw forbidden("Draft/private recipes are visible to the owner only", "FORBIDDEN");
+    }
+    return card;
+  }
+
+  /** Progress counts ORDINAL positions, so the client's step_number is mapped
+   *  through the recipe's actual step order (gap-safe). */
+  private cookProgress(
+    ordinals: { stepNumber: number; ordinal: number }[],
+    row: CookProgressRow | null,
+  ) {
+    const stepsViewed = Math.min(row?.stepsViewed ?? 0, ordinals.length);
+    return {
+      steps_viewed: stepsViewed,
+      total_steps: ordinals.length,
+      resume_step_number: ordinals[stepsViewed]?.stepNumber ?? null,
+      completed_at: row?.completedAt?.toISOString() ?? null,
+    };
+  }
+
+  // GET /recipes/{id}/cook — steps + ingredients + my progress (creates nothing)
+  async getCookMode(recipeId: number, user: CurrentUser) {
+    const card = await this.requireCookableCard(recipeId, user);
+    const [row, parts, ordinals, progressRow] = await Promise.all([
+      this.repo.findRow(recipeId),
+      this.repo.findDetailParts(recipeId),
+      this.repo.listStepOrdinals(recipeId),
+      this.repo.findCookProgress(recipeId, user.userId),
+    ]);
+    if (!row) throw notFound("Recipe not found", "RECIPE_NOT_FOUND");
+    return {
+      recipe_id: card.recipeId,
+      recipe_name: card.recipeName,
+      cover_image_url: card.coverPath
+        ? this.storage.publicUrl(BUCKETS.recipeMedia, card.coverPath)
+        : null,
+      cook_time_minutes: row.cookTimeMinutes,
+      servings: row.servings,
+      author: {
+        user_id: card.authorId,
+        display_name: card.authorName,
+        tier_name: card.tierName,
+      },
+      ingredients: parts.ingredients.map((i) => ({
+        ingredient_id: i.ingredientId,
+        name: i.name,
+        amount: i.amount != null ? Number(i.amount) : null,
+        unit: i.unitId != null ? { id: i.unitId, name: i.unitName! } : null,
+        sort_order: i.sortOrder,
+      })),
+      steps: parts.steps.map((s) => ({
+        step_number: s.stepNumber,
+        instruction: s.instruction,
+        duration_minutes: s.durationMinutes,
+        image_url: s.imagePath
+          ? this.storage.publicUrl(BUCKETS.recipeMedia, s.imagePath)
+          : null,
+      })),
+      progress: this.cookProgress(ordinals, progressRow),
+    };
+  }
+
+  /**
+   * PUT /recipes/{id}/cook/steps/{stepNumber} — mark a step viewed.
+   * Only the next unseen step is accepted: skipping ahead to the last step is
+   * exactly how the 30-point award would be farmed (ADR-014).
+   */
+  async markCookStepViewed(recipeId: number, stepNumber: number, user: CurrentUser) {
+    await this.requireCookableCard(recipeId, user);
+    const ordinals = await this.repo.listStepOrdinals(recipeId);
+    const step = ordinals.find((o) => o.stepNumber === stepNumber);
+    if (!step) {
+      throw badRequest(`step_number ${stepNumber} does not exist`, "VALIDATION_ERROR");
+    }
+    const current = await this.repo.findCookProgress(recipeId, user.userId);
+    const viewed = current?.stepsViewed ?? 0;
+    if (step.ordinal > viewed + 1) {
+      throw badRequest(
+        `step_number ${stepNumber} comes after the next unseen step`,
+        "STEP_SKIPPED",
+      );
+    }
+    // re-reading an earlier step is a no-op: greatest() keeps the high-water mark
+    const row = await this.repo.upsertStepsViewed(
+      recipeId,
+      user.userId,
+      Math.max(step.ordinal, viewed),
+    );
+    return this.cookProgress(ordinals, row);
+  }
+
+  /**
+   * POST /recipes/{id}/cook/complete — confirm the dish is done.
+   * The 30+30 points are awarded by the DB trigger on this row (ADR-012/014);
+   * nothing here writes tier_points. Completing your own recipe earns nothing,
+   * and a repeat call is a no-op.
+   */
+  async completeCook(recipeId: number, user: CurrentUser) {
+    const card = await this.requireCookableCard(recipeId, user);
+    const ordinals = await this.repo.listStepOrdinals(recipeId);
+    if (ordinals.length === 0) {
+      throw badRequest("This recipe has no steps to cook", "STEPS_INCOMPLETE");
+    }
+    const current = await this.repo.findCookProgress(recipeId, user.userId);
+    if ((current?.stepsViewed ?? 0) < ordinals.length) {
+      throw badRequest("Every step must be viewed before confirming", "STEPS_INCOMPLETE");
+    }
+
+    const alreadyCompleted = current?.completedAt != null;
+    const row = alreadyCompleted
+      ? current!
+      : await this.repo.markCookCompleted(recipeId, user.userId);
+    const tier = await this.repo.findUserTier(user.userId);
+    return {
+      progress: this.cookProgress(ordinals, row),
+      points_awarded:
+        alreadyCompleted || card.authorId === user.userId ? 0 : COOK_COMPLETION_POINTS,
+      tier: { tier_points: tier?.tierPoints ?? 0, tier_name: tier?.tierName ?? null },
+    };
   }
 
   /**

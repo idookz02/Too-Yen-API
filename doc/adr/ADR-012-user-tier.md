@@ -37,3 +37,17 @@ points = 50 × สูตรที่ status='published'
 - **trigger เพิ่ม**: `recipe_favorite` (insert/delete), `recipe` insert, `recipe` update เฉพาะตอน `status` เปลี่ยน (publish/unpublish); ของเดิมบน `recipe_like` / `recipe` delete / `users` insert คงไว้
 - ค่า 10/10/50 **hardcode ในฟังก์ชัน** ไม่ทำตาราง config — เปลี่ยนทีต้อง recalc ทั้งระบบอยู่แล้ว เหมือน min_points; ทำเป็น config ทีหลังได้โดยไม่กระทบ interface `recalc_user_tier(user_id)`
 - ผลข้างเคียงที่รับไว้: สูตรที่ถอน publish เสีย 50 คะแนน แต่ยังเก็บคะแนนไลก์/favorite ที่เคยได้ — ชื่อเสียงที่หามาได้ไม่หายเพราะเจ้าของซ่อนสูตร
+
+## Amendment (2026-07-30 #2): เพิ่มคะแนนจากการทำสำเร็จ — ดู [ADR-014](ADR-014-cook-mode-completion-points.md)
+
+`recipe_cook_progress` เพิ่ม 2 เทอมเข้าสูตร (migration `011_cook_progress.sql`) รวมเป็น 5 แหล่ง:
+
+```
+       + 30 × completion บนสูตรของฉัน โดยคนอื่น    (เจ้าของสูตร)
+       + 30 × completion ที่ฉันเป็นคนทำ บนสูตรคนอื่น (คนทำ)
+```
+
+- ยัง state-based: นับ row ที่ `completed_at is not null`, ลบ row แล้วคะแนนลดตาม
+- self-completion ไม่ได้คะแนนทั้งสองฝั่ง (กฎเดียวกับ self-like/self-favorite)
+- threshold ไม่ปรับ
+- **แก้กับดักที่ amendment #1 ทิ้งไว้**: `recipe_delete_tier` recalc แค่เจ้าของ — trigger ใหม่บน `recipe_cook_progress` recalc **คนทำด้วย** (ผ่าน `old.user_id` ซึ่งมีค่าแม้ recipe ถูกลบไปแล้ว) ไม่งั้นคะแนนฝั่งคนทำค้างเกินจริงเมื่อ recipe ถูกลบ

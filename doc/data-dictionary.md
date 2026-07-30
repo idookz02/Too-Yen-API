@@ -1,7 +1,7 @@
 # Too-Yen — Data Dictionary
 
 อ้างอิง: `too-yen-erd.mermaid`, ADR-001 – ADR-012 | อัปเดตล่าสุด 2026-07-09
-สถานะ: deploy แล้วบน Supabase project `too-yen` (17 ตาราง) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
+สถานะ: deploy แล้วบน Supabase project `too-yen` (18 ตาราง — `recipe_cook_progress` เพิ่มโดย `011_cook_progress.sql`) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
 
 Conventions: PK = Primary Key, FK = Foreign Key, UK = Unique | ทุก FK ระบุ ON DELETE behavior ไว้ท้ายตาราง
 
@@ -231,3 +231,19 @@ FK behavior: recipe_id CASCADE; user_id CASCADE
 
 Constraints: *UNIQUE(user_id, keyword)
 FK behavior: user_id CASCADE
+
+---
+
+## 14. recipe_cook_progress — ความคืบหน้าโหมดทำอาหาร + การยืนยันว่าทำเสร็จ (ADR-014)
+
+| Column | Type | Null | Key | Description (TH / EN) |
+|--------|------|------|-----|------------------------|
+| recipe_id | BIGINT | NO | PK, FK → recipe | สูตรที่กำลังทำ / Recipe being cooked |
+| user_id | BIGINT | NO | PK, FK → users | คนทำ / The cook |
+| steps_viewed | INT | NO | | จำนวน step ที่ดูแล้วนับเป็น **ลำดับที่** (เรียงตาม step_number) ไม่ใช่ step_number ดิบ; ไม่ถอยหลัง / Ordinal high-water mark |
+| started_at | DATETIME | NO | | เวลา mark step แรก (การเปิดดู cook mode ไม่สร้าง row) / First step marked |
+| updated_at | DATETIME | NO | | trigger set_updated_at() ที่ใช้ร่วมกัน / Shared trigger |
+| completed_at | DATETIME | YES | | ตั้งเมื่อกดยืนยัน ให้ 30 คะแนนแก่เจ้าของสูตรและ 30 แก่คนทำ (ทำสูตรตัวเองไม่ได้คะแนน) / Set on confirm, awards 30+30 |
+
+Constraints: PK(recipe_id, user_id) — ได้คะแนนครั้งเดียวต่อ (สูตร, คน) ทำซ้ำไม่ฟาร์มคะแนน | partial index บน (recipe_id) และ (user_id) WHERE completed_at IS NOT NULL ใช้โดย recalc_user_tier()
+FK behavior: recipe_id CASCADE; user_id CASCADE — ลบ completion แล้วคะแนน 30+30 หายตาม (trigger recalc ทั้งสองฝ่าย)
