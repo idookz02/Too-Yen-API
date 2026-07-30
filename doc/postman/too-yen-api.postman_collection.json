@@ -1852,7 +1852,7 @@
                   "value": "string"
                 },
                 {
-                  "key": "min_likes",
+                  "key": "min_points",
                   "type": "text",
                   "value": "0"
                 }
@@ -1910,7 +1910,7 @@
                   "value": "string"
                 },
                 {
-                  "key": "min_likes",
+                  "key": "min_points",
                   "type": "text",
                   "value": "0"
                 }

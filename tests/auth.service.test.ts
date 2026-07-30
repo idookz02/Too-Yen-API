@@ -21,6 +21,7 @@ const BASE_USER: UserRow = {
   createdAt: new Date("2026-07-10T00:00:00Z"),
   updatedAt: new Date("2026-07-10T00:00:00Z"),
   tierId: 1,
+  tierPoints: 0,
 };
 
 function makeMockRepo(overrides: Partial<Record<string, unknown>> = {}) {

@@ -20,9 +20,10 @@ const makeMe = (over: Partial<MeRow["user"]> = {}): MeRow => ({
     createdAt: new Date("2026-07-09T08:00:00Z"),
     updatedAt: new Date("2026-07-09T08:00:00Z"),
     tierId: 2,
+    tierPoints: 1520,
     ...over,
   },
-  tier: { tierId: 2, name: "Silver", minLikes: 100 },
+  tier: { tierId: 2, name: "Silver", minPoints: 1000 },
   totalLikesReceived: 152,
 });
 
@@ -113,12 +114,13 @@ const expectAppError = async (fn: () => Promise<unknown>, status: number, code: 
 };
 
 describe("me", () => {
-  it("maps tier (with min_likes) + total_likes_received", async () => {
+  it("maps tier (with min_points) + tier_points + total_likes_received", async () => {
     const res = await service.me(user);
     expect(res).toMatchObject({
       user_id: 1,
       username: "sakkarin",
-      tier: { tier_id: 2, name: "Silver", min_likes: 100 },
+      tier: { tier_id: 2, name: "Silver", min_points: 1000 },
+      tier_points: 1520,
       total_likes_received: 152,
       profile_picture_url: null,
       created_at: "2026-07-09T08:00:00.000Z",

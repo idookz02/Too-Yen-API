@@ -17,5 +17,5 @@
 | Recent search | คีย์เวิร์ดค้นหาล่าสุดต่อ user ลบทีละคำได้ | `recent_search` |
 | Owner | user ที่สร้างสูตร — เห็นเมนู Manage (Set Private/Public, Delete) เฉพาะโพสต์ตัวเอง | `recipe.user_id` |
 | Admin | บัญชี role admin เข้าถึง Master Data console ได้ | `users.role = 'admin'` |
-| Tier | ระดับของ user จากยอดไลก์รวมทุกสูตร — อยู่ tier สูงสุดที่ยอดถึง min_likes, อัปเดตอัตโนมัติด้วย DB trigger | `master_tier`, `users.tier_id` |
+| Tier | ระดับของ user จากคะแนนรวม (50 ต่อสูตร published + 10 ต่อ like + 10 ต่อ favorite ที่ได้รับจากคนอื่น) — อยู่ tier สูงสุดที่คะแนนถึง min_points, อัปเดตอัตโนมัติด้วย DB trigger | `master_tier`, `users.tier_id`, `users.tier_points` |
 | Display name | ชื่อที่แสดงต่อ community บนโพสต์/คอมเมนต์ แก้ได้; username แก้ไม่ได้ | `users.display_name` |

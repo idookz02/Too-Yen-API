@@ -36,17 +36,18 @@ const log = (msg: string) => console.log(`[seed] ${msg}`);
 // ===== reference data =====
 
 async function seedTiers() {
-  // min_likes is a floor, not a range — user sits in the highest tier where
-  // min_likes <= total likes (ADR-012), so the upper bounds below (50/100/250/500)
-  // are implied by the next tier's threshold, not stored anywhere.
-  log("seeding master_tier (Rookie 0 / Commis Chef 51 / Sous Chef 101 / Master Chef 251)...");
+  // min_points is a floor, not a range — user sits in the highest tier where
+  // min_points <= their score (50/published recipe + 10/like + 10/favorite,
+  // self-engagement excluded), so the upper bound of each band is implied by the
+  // next tier's threshold, not stored anywhere.
+  log("seeding master_tier (Rookie 0 / Commis Chef 500 / Sous Chef 1500 / Master Chef 4000)...");
   await db
     .insert(masterTier)
     .values([
-      { name: "Rookie", minLikes: 0 }, // 0-50 likes
-      { name: "Commis Chef", minLikes: 51 }, // 51-100 likes
-      { name: "Sous Chef", minLikes: 101 }, // 101-250 likes
-      { name: "Master Chef", minLikes: 251 }, // 251-500+ likes
+      { name: "Rookie", minPoints: 0 },
+      { name: "Commis Chef", minPoints: 500 }, // ~10 published recipes
+      { name: "Sous Chef", minPoints: 1500 }, // ~10 recipes + 100 engagements
+      { name: "Master Chef", minPoints: 4000 }, // ~20 recipes + 300 engagements
     ])
     .onConflictDoNothing();
 }

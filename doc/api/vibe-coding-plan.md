@@ -163,10 +163,10 @@ Context: `api/06-admin-master.md`
 ```text
 Implement doc/api/06-admin-master.md in src/modules/admin-master behind requireAdmin:
 a generic handler over a type->table map (skill-levels, cooking-methods, categories,
-equipment, tiers). GET list (name asc, tiers by min_likes, in_use_count per entry,
+equipment, tiers). GET list (name asc, tiers by min_points, in_use_count per entry,
 include_inactive flag), POST (reactivate if an inactive entry has the same name; duplicates
 -> 409 DUPLICATE_ENTRY), PATCH, DELETE (soft: is_active = false), GET /admin/master/types.
-Tiers carry min_likes; after any tier change run: select recalc_user_tier(user_id) from users.
+Tiers carry min_points; after any tier change run: select recalc_user_tier(user_id) from users.
 Also add the public GET /master/:type returning active entries only (no admin required).
 Tests: 403 for non-admin, reactivation, soft delete keeps FK refs, tier recalc executes.
 ```

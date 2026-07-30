@@ -78,7 +78,7 @@ export const MasterListResponseDTO = t.Object({
       name: t.String(),
       is_active: t.Boolean(),
       created_at: t.String({ format: "date-time" }),
-      min_likes: t.Optional(t.Number()),
+      min_points: t.Optional(t.Number()),
     }),
   ),
 });

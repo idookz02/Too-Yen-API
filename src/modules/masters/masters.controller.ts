@@ -19,7 +19,7 @@ export const mastersController = new Elysia({ prefix: "/master" }).get(
       description:
         "Returns is_active = true entries for the given type " +
         "(skill-levels | cooking-methods | categories | equipment | tiers), " +
-        "ordered by name (tiers by min_likes). Used by dropdowns — no auth required.",
+        "ordered by name (tiers by min_points). Used by dropdowns — no auth required.",
     },
   },
 );

@@ -32,7 +32,7 @@ const row = (over: Partial<MasterRow> = {}): MasterRow => ({
   isActive: true,
   createdAt: new Date("2026-07-01T00:00:00Z"),
   iconPath: null,
-  minLikes: null,
+  minPoints: null,
   inUseCount: 0,
   ...over,
 });
@@ -50,13 +50,13 @@ beforeEach(() => {
       rowsOf(type).find((r) => r.id === id) ?? null,
     findByName: async (type: MasterTypeParam, name: string) =>
       rowsOf(type).find((r) => r.name.toLowerCase() === name.toLowerCase()) ?? null,
-    findByMinLikes: async (minLikes: number, excludeId?: number) =>
-      rowsOf("tiers").find((r) => r.minLikes === minLikes && r.id !== excludeId) ?? null,
-    insert: async (type: MasterTypeParam, input: { name: string; minLikes?: number }) => {
+    findByMinPoints: async (minPoints: number, excludeId?: number) =>
+      rowsOf("tiers").find((r) => r.minPoints === minPoints && r.id !== excludeId) ?? null,
+    insert: async (type: MasterTypeParam, input: { name: string; minPoints?: number }) => {
       const created = row({
         id: state.nextId++,
         name: input.name,
-        minLikes: input.minLikes ?? null,
+        minPoints: input.minPoints ?? null,
       });
       rowsOf(type).push(created);
       return created.id;
@@ -64,12 +64,12 @@ beforeEach(() => {
     update: async (
       type: MasterTypeParam,
       id: number,
-      patch: { name?: string; minLikes?: number; isActive?: boolean },
+      patch: { name?: string; minPoints?: number; isActive?: boolean },
     ) => {
       const r = rowsOf(type).find((x) => x.id === id);
       if (!r) return;
       if (patch.name !== undefined) r.name = patch.name;
-      if (patch.minLikes !== undefined) r.minLikes = patch.minLikes;
+      if (patch.minPoints !== undefined) r.minPoints = patch.minPoints;
       if (patch.isActive !== undefined) r.isActive = patch.isActive;
     },
     setIconPath: async (type: MasterTypeParam, id: number, iconPath: string | null) => {
@@ -122,10 +122,10 @@ describe("list", () => {
     expect((await service.list("categories", "true")).data).toHaveLength(2);
   });
 
-  it("exposes min_likes only for tiers", async () => {
-    state.rows.set("tiers", [row({ id: 1, name: "Bronze", minLikes: 0 })]);
+  it("exposes min_points only for tiers", async () => {
+    state.rows.set("tiers", [row({ id: 1, name: "Bronze", minPoints: 0 })]);
     const res = await service.list("tiers", undefined);
-    expect(res.data[0]).toMatchObject({ name: "Bronze", min_likes: 0 });
+    expect(res.data[0]).toMatchObject({ name: "Bronze", min_points: 0 });
   });
 });
 
@@ -153,7 +153,7 @@ describe("create", () => {
     expect(state.rows.get("categories")).toHaveLength(1); // no new row
   });
 
-  it("tiers require min_likes", async () => {
+  it("tiers require min_points", async () => {
     await expectAppError(
       () => service.create("tiers", { name: "Gold" }),
       400,
@@ -161,15 +161,15 @@ describe("create", () => {
     );
   });
 
-  it("tiers reject a duplicate min_likes and recalc on success", async () => {
-    state.rows.set("tiers", [row({ id: 1, name: "Bronze", minLikes: 0 })]);
+  it("tiers reject a duplicate min_points and recalc on success", async () => {
+    state.rows.set("tiers", [row({ id: 1, name: "Bronze", minPoints: 0 })]);
     await expectAppError(
-      () => service.create("tiers", { name: "Silver", min_likes: 0 }),
+      () => service.create("tiers", { name: "Silver", min_points: 0 }),
       409,
       "DUPLICATE_ENTRY",
     );
     expect(state.recalcCount).toBe(0);
-    await service.create("tiers", { name: "Silver", min_likes: 100 });
+    await service.create("tiers", { name: "Silver", min_points: 100 });
     expect(state.recalcCount).toBe(1); // decision 2026-07-10: recalc on every tier mutation
   });
 });
@@ -194,17 +194,17 @@ describe("update", () => {
     expect(res.name).toBe("POT");
   });
 
-  it("tier min_likes update runs the recalc (ADR-012)", async () => {
+  it("tier min_points update runs the recalc (ADR-012)", async () => {
     state.rows.set("tiers", [
-      row({ id: 1, name: "Bronze", minLikes: 0 }),
-      row({ id: 2, name: "Silver", minLikes: 100 }),
+      row({ id: 1, name: "Bronze", minPoints: 0 }),
+      row({ id: 2, name: "Silver", minPoints: 100 }),
     ]);
     await expectAppError(
-      () => service.update("tiers", 2, { min_likes: 0 }),
+      () => service.update("tiers", 2, { min_points: 0 }),
       409,
       "DUPLICATE_ENTRY",
     );
-    await service.update("tiers", 2, { min_likes: 150 });
+    await service.update("tiers", 2, { min_points: 150 });
     expect(state.recalcCount).toBe(1);
   });
 });
@@ -218,7 +218,7 @@ describe("softDelete", () => {
   });
 
   it("tier delete triggers the recalc", async () => {
-    state.rows.set("tiers", [row({ id: 1, name: "Gold", minLikes: 500 })]);
+    state.rows.set("tiers", [row({ id: 1, name: "Gold", minPoints: 500 })]);
     await service.softDelete("tiers", 1);
     expect(state.recalcCount).toBe(1);
   });
@@ -244,13 +244,13 @@ describe("setStatus", () => {
   });
 
   it("is idempotent (same state = no update, no recalc)", async () => {
-    state.rows.set("tiers", [row({ id: 1, name: "Gold", minLikes: 500 })]);
+    state.rows.set("tiers", [row({ id: 1, name: "Gold", minPoints: 500 })]);
     await service.setStatus("tiers", 1, true); // already active
     expect(state.recalcCount).toBe(0);
   });
 
   it("tier status change runs the recalc (ADR-012)", async () => {
-    state.rows.set("tiers", [row({ id: 1, name: "Gold", minLikes: 500 })]);
+    state.rows.set("tiers", [row({ id: 1, name: "Gold", minPoints: 500 })]);
     await service.setStatus("tiers", 1, false);
     expect(state.recalcCount).toBe(1);
   });
@@ -327,8 +327,8 @@ describe("icons", () => {
 
   it("list exposes icon_url, null when unset", async () => {
     state.rows.set("tiers", [
-      row({ id: 1, name: "Bronze", minLikes: 0, iconPath: "tiers/1/b.webp" }),
-      row({ id: 2, name: "Silver", minLikes: 10 }),
+      row({ id: 1, name: "Bronze", minPoints: 0, iconPath: "tiers/1/b.webp" }),
+      row({ id: 2, name: "Silver", minPoints: 10 }),
     ]);
     const { data } = await service.list("tiers", undefined);
     expect(data.find((d) => d.id === 1)!.icon_url).toBe("https://cdn.test/master-icons/tiers/1/b.webp");

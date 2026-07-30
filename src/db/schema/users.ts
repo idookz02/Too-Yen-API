@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { bigint, check, integer, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
 import { masterTier } from "./master-tier";
 
 // ===== Users =====
@@ -27,6 +27,8 @@ export const users = pgTable(
       () => masterTier.tierId,
       { onDelete: "restrict" },
     ),
+    // added by 010_tier_points.sql; written by recalc_user_tier() alongside tier_id
+    tierPoints: integer("tier_points").notNull().default(0),
   },
   (t) => [check("users_role_check", sql`${t.role} in ('user','admin')`)],
 );

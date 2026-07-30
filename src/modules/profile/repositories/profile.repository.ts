@@ -4,21 +4,22 @@ import { masterTier, recipe, recipeLike, users } from "../../../db/schema";
 
 export type MeRow = {
   user: typeof users.$inferSelect;
-  tier: { tierId: number; name: string; minLikes: number } | null;
+  tier: { tierId: number; name: string; minPoints: number } | null;
   totalLikesReceived: number;
 };
 
 export class ProfileRepository {
-  /** User + tier (with min_likes) + total likes across own recipes (ADR-012). */
+  /** User + tier (with min_points) + likes received across own recipes (ADR-012).
+   *  Self-likes are excluded here for the same reason they earn no points. */
   async findMe(userId: number, executor: Executor = db): Promise<MeRow | null> {
     const [row] = await executor
       .select({
         user: users,
         tierId: masterTier.tierId,
         tierName: masterTier.name,
-        tierMinLikes: masterTier.minLikes,
+        tierMinPoints: masterTier.minPoints,
         totalLikesReceived:
-          sql<number>`(select count(*) from ${recipeLike} rl join ${recipe} r on r.recipe_id = rl.recipe_id where r.user_id = ${userId})`.mapWith(
+          sql<number>`(select count(*) from ${recipeLike} rl join ${recipe} r on r.recipe_id = rl.recipe_id where r.user_id = ${userId} and rl.user_id <> r.user_id)`.mapWith(
             Number,
           ),
       })
@@ -30,8 +31,8 @@ export class ProfileRepository {
     return {
       user: row.user,
       tier:
-        row.tierId != null && row.tierName != null && row.tierMinLikes != null
-          ? { tierId: row.tierId, name: row.tierName, minLikes: row.tierMinLikes }
+        row.tierId != null && row.tierName != null && row.tierMinPoints != null
+          ? { tierId: row.tierId, name: row.tierName, minPoints: row.tierMinPoints }
           : null,
       totalLikesReceived: row.totalLikesReceived,
     };

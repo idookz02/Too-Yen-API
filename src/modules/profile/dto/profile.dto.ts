@@ -36,9 +36,10 @@ export const MeResponseDTO = t.Object({
   profile_picture_url: t.Union([t.String(), t.Null()]),
   role: t.Union([t.Literal("user"), t.Literal("admin")]),
   tier: t.Union([
-    t.Object({ tier_id: t.Number(), name: t.String(), min_likes: t.Number() }),
+    t.Object({ tier_id: t.Number(), name: t.String(), min_points: t.Number() }),
     t.Null(),
   ]),
+  tier_points: t.Number({ examples: [260] }),
   total_likes_received: t.Number(),
   created_at: t.String({ format: "date-time" }),
 });

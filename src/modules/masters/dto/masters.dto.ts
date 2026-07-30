@@ -29,7 +29,7 @@ export const MasterItemDTO = t.Object(
     }),
     created_at: t.String({ format: "date-time" }),
     // present only for tiers (ADR-012)
-    min_likes: t.Optional(t.Number({ examples: [500] })),
+    min_points: t.Optional(t.Number({ examples: [500] })),
   },
   { description: "One master-data entry" },
 );
@@ -38,6 +38,6 @@ export const MasterListResponseDTO = t.Object(
   { data: t.Array(MasterItemDTO) },
   {
     description:
-      "Active master-data entries for dropdowns, ordered by name (tiers by min_likes)",
+      "Active master-data entries for dropdowns, ordered by name (tiers by min_points)",
   },
 );

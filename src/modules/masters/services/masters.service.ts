@@ -15,7 +15,7 @@ export class MastersService {
           ? storageService.publicUrl(BUCKETS.masterIcons, r.iconPath)
           : null,
         created_at: r.createdAt.toISOString(),
-        ...(r.minLikes !== undefined ? { min_likes: r.minLikes } : {}),
+        ...(r.minPoints !== undefined ? { min_points: r.minPoints } : {}),
       })),
     };
   }

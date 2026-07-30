@@ -49,8 +49,8 @@ export class AdminMasterService {
 
   // POST /admin/master/{type} — 201; inactive name match reactivates (ADR-003)
   async create(type: MasterTypeParam, input: CreateMasterInput) {
-    if (type === "tiers" && input.min_likes === undefined) {
-      throw badRequest("min_likes is required for tiers", "VALIDATION_ERROR");
+    if (type === "tiers" && input.min_points === undefined) {
+      throw badRequest("min_points is required for tiers", "VALIDATION_ERROR");
     }
 
     const existing = await this.repo.findByName(type, input.name);
@@ -58,10 +58,10 @@ export class AdminMasterService {
       throw conflict(`"${input.name}" already exists`, "DUPLICATE_ENTRY");
     }
 
-    if (type === "tiers" && input.min_likes !== undefined) {
-      const dup = await this.repo.findByMinLikes(input.min_likes, existing?.id);
+    if (type === "tiers" && input.min_points !== undefined) {
+      const dup = await this.repo.findByMinPoints(input.min_points, existing?.id);
       if (dup) {
-        throw conflict(`min_likes ${input.min_likes} already exists`, "DUPLICATE_ENTRY");
+        throw conflict(`min_points ${input.min_points} already exists`, "DUPLICATE_ENTRY");
       }
     }
 
@@ -71,11 +71,11 @@ export class AdminMasterService {
       await this.repo.update(type, existing.id, {
         isActive: true,
         name: input.name,
-        minLikes: input.min_likes,
+        minPoints: input.min_points,
       });
       id = existing.id;
     } else {
-      id = await this.repo.insert(type, { name: input.name, minLikes: input.min_likes });
+      id = await this.repo.insert(type, { name: input.name, minPoints: input.min_points });
     }
 
     if (type === "tiers") await this.repo.recalcAllUserTiers(); // decision 2026-07-10
@@ -95,14 +95,14 @@ export class AdminMasterService {
         throw conflict(`"${input.name}" already exists`, "DUPLICATE_ENTRY");
       }
     }
-    if (type === "tiers" && input.min_likes !== undefined) {
-      const dup = await this.repo.findByMinLikes(input.min_likes, id);
+    if (type === "tiers" && input.min_points !== undefined) {
+      const dup = await this.repo.findByMinPoints(input.min_points, id);
       if (dup) {
-        throw conflict(`min_likes ${input.min_likes} already exists`, "DUPLICATE_ENTRY");
+        throw conflict(`min_points ${input.min_points} already exists`, "DUPLICATE_ENTRY");
       }
     }
 
-    await this.repo.update(type, id, { name: input.name, minLikes: input.min_likes });
+    await this.repo.update(type, id, { name: input.name, minPoints: input.min_points });
     if (type === "tiers") await this.repo.recalcAllUserTiers(); // ADR-012
     const row = await this.repo.findById(type, id);
     if (!row) throw new Error(`master ${type}/${id} vanished after update`);
@@ -176,7 +176,7 @@ export class AdminMasterService {
         ? this.storage.publicUrl(BUCKETS.masterIcons, row.iconPath)
         : null,
       created_at: row.createdAt.toISOString(),
-      ...(type === "tiers" && row.minLikes != null ? { min_likes: row.minLikes } : {}),
+      ...(type === "tiers" && row.minPoints != null ? { min_points: row.minPoints } : {}),
     };
   }
 }

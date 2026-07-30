@@ -18,7 +18,8 @@ Conventions: PK = Primary Key, FK = Foreign Key, UK = Unique | ทุก FK ร�
 | display_name | VARCHAR(100) | NO | | ชื่อที่แสดงบนโพสต์และคอมเมนต์ / Name shown to the community |
 | profile_picture_path | VARCHAR(500) | YES | | Supabase object path ของรูปโปรไฟล์ (optional) / Profile image object path (ADR-009) |
 | role | ENUM('user','admin') | NO | | สิทธิ์; admin เข้าถึง Master Data console / Access role |
-| tier_id | BIGINT | YES | FK → master_tier | ระดับ user จากยอดไลก์รวม อัปเดตอัตโนมัติด้วย trigger / User tier, trigger-maintained (ADR-012) |
+| tier_id | BIGINT | YES | FK → master_tier | ระดับ user จากคะแนนรวม อัปเดตอัตโนมัติด้วย trigger / User tier, trigger-maintained (ADR-012) |
+| tier_points | INT | NO | | คะแนนสะสม 50/สูตร published + 10/like + 10/favorite (ไม่นับของตัวเอง) / Denormalized tier score |
 | created_at | DATETIME | NO | | วันที่สร้างบัญชี / Account creation time |
 
 Constraints: UNIQUE(email), UNIQUE(username)
@@ -48,12 +49,12 @@ Constraints: UNIQUE(name) ต่อตาราง | Admin "Delete" = `is_active
 |--------|------|------|-----|------------------------|
 | tier_id | BIGINT | NO | PK | รหัส tier / Tier ID |
 | name | VARCHAR(100) | NO | UK | ชื่อระดับ เช่น Rookie, Commis Chef, Sous Chef, Master Chef / Tier name |
-| min_likes | INT | NO | UK | ยอดไลก์รวมขั้นต่ำ — user อยู่ tier สูงสุดที่ผ่านเกณฑ์ / Min total likes threshold |
+| min_points | INT | NO | UK | คะแนนขั้นต่ำ — user อยู่ tier สูงสุดที่ผ่านเกณฑ์ / Min tier-points threshold |
 | is_active | BOOLEAN | NO | | soft delete เหมือน master อื่น / Soft delete (ADR-003) |
 | icon_path | VARCHAR(500) | YES | | ไอคอน (ไม่บังคับ) เก็บเป็น object path ใน bucket `master-icons` / Optional icon (ADR-009) |
 | created_at | DATETIME | NO | | วันที่สร้าง / Created time |
 
-Constraints: UNIQUE(name), UNIQUE(min_likes) | `users.tier_id` อัปเดตด้วย trigger บน recipe_like (insert/delete), recipe (delete), users (insert) ผ่านฟังก์ชัน `recalc_user_tier()` — นับไลก์ทุกสูตรที่ยังอยู่ทุกสถานะ
+Constraints: UNIQUE(name), UNIQUE(min_points) | `users.tier_id` + `users.tier_points` อัปเดตด้วย trigger บน recipe_like (insert/delete), recipe_favorite (insert/delete), recipe (insert / update เมื่อ status เปลี่ยน / delete), users (insert) ผ่านฟังก์ชัน `recalc_user_tier()` — คะแนน = 50 × สูตร published + 10 × like + 10 × favorite ที่ได้รับจากคนอื่น (ไม่นับ self, ADR-012 amendment)
 
 ---
 

@@ -8,13 +8,14 @@ erDiagram
         VARCHAR profile_picture_path "nullable, Supabase object path (ADR-009)"
         ENUM role "user | admin"
         BIGINT tier_id FK "nullable, auto-set by trigger (ADR-012)"
+        INT tier_points "50/published recipe + 10/like + 10/favorite, trigger-maintained"
         DATETIME created_at
     }
 
     master_tier {
         BIGINT tier_id PK
         VARCHAR name UK
-        INT min_likes UK "tier = highest with min_likes <= total likes"
+        INT min_points UK "tier = highest with min_points <= tier_points"
         BOOLEAN is_active
         VARCHAR icon_path "nullable, master-icons object path (ADR-009)"
         DATETIME created_at

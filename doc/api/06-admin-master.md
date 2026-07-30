@@ -10,7 +10,7 @@ References: admin-master-data.md, ADR-003/004/011/012 | Auth: **admin only** —
 
 ## GET /admin/master/{type}?include_inactive=false
 
-Ordered by name A→Z (AC 12) — tiers are ordered by min_likes
+Ordered by name A→Z (AC 12) — tiers are ordered by min_points
 
 ```json
 { "data": [ { "id": 1, "name": "Beginner", "is_active": true, "in_use_count": 12, "used": true, "icon_url": "https://…/master-icons/skill-levels/1/….webp", "created_at": "..." } ] }
@@ -25,8 +25,8 @@ Ordered by name A→Z (AC 12) — tiers are ordered by min_likes
 { "name": "Expert" }
 ```
 
-tiers add one field: `{ "name": "Gold", "min_likes": 500 }`
-Response `201` | Errors: `409 DUPLICATE_ENTRY` (duplicate name within the same type — AC 5; for tiers a duplicate min_likes is also 409)
+tiers add one field: `{ "name": "Gold", "min_points": 500 }`
+Response `201` | Errors: `409 DUPLICATE_ENTRY` (duplicate name within the same type — AC 5; for tiers a duplicate min_points is also 409)
 
 > A name matching an inactive entry reactivates it instead of creating a new row (ADR-003)
 
@@ -36,7 +36,7 @@ Response `201` | Errors: `409 DUPLICATE_ENTRY` (duplicate name within the same t
 { "name": "Advanced" }
 ```
 
-Response `200` | tiers: `min_likes` is editable — the backend must run `recalc_user_tier` for all users afterwards (ADR-012)
+Response `200` | tiers: `min_points` is editable — the backend must run `recalc_user_tier` for all users afterwards (ADR-012)
 
 ## DELETE /admin/master/{type}/{id}
 

@@ -26,13 +26,13 @@ export const AdminListQueryDTO = t.Object({
 export const CreateMasterDTO = t.Object({
   name: t.String({ minLength: 1, maxLength: 100, examples: ["Expert"] }),
   // tiers only (ADR-012) — required for tiers, rejected implicitly elsewhere
-  min_likes: t.Optional(t.Integer({ minimum: 0, examples: [500] })),
+  min_points: t.Optional(t.Integer({ minimum: 0, examples: [500] })),
 });
 export type CreateMasterInput = typeof CreateMasterDTO.static;
 
 export const UpdateMasterDTO = t.Object({
   name: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
-  min_likes: t.Optional(t.Integer({ minimum: 0 })),
+  min_points: t.Optional(t.Integer({ minimum: 0 })),
 });
 export type UpdateMasterInput = typeof UpdateMasterDTO.static;
 
@@ -62,7 +62,7 @@ export const AdminMasterItemDTO = t.Object({
     description: "Public URL of the entry's icon, or null (decision 2026-07-29)",
   }),
   created_at: t.String({ format: "date-time" }),
-  min_likes: t.Optional(t.Number()),
+  min_points: t.Optional(t.Number()),
 });
 
 /** PUT /admin/master/{type}/{id}/icon — one image, replaces any existing icon. */

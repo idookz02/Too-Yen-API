@@ -92,7 +92,7 @@ tests/                  # bun:test per module
 - Generic handler over a type→table map (`skill-levels`, `cooking-methods`, `categories`, `equipment`, `tiers`); all routes behind `requireAdmin`
 - List with `in_use_count` (per-type count query); create with reactivate-on-inactive-duplicate (ADR-003); duplicate → `409 DUPLICATE_ENTRY`
 - Delete = soft (`is_active = false`)
-- Tiers: extra `min_likes` field; after create/update/delete run `select recalc_user_tier(user_id) from users` (ADR-012)
+- Tiers: extra `min_points` field; after create/update/delete run `select recalc_user_tier(user_id) from users` (ADR-012)
 - Public `GET /master/{type}`: active entries only
 - Tests: non-admin 403, reactivation path, tier recalc effect
 

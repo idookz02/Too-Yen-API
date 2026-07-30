@@ -11,9 +11,12 @@ Response `200`:
 ```json
 { "user_id": 1, "username": "sakkarin", "display_name": "Sak", "email": "a@b.com",
   "profile_picture_url": "https://.../avatars/1/avatar.jpg",
-  "role": "user", "tier": { "tier_id": 2, "name": "Silver", "min_likes": 100 },
+  "role": "user", "tier": { "tier_id": 2, "name": "Sous Chef", "min_points": 1500 },
+  "tier_points": 1520,
   "total_likes_received": 152, "created_at": "2026-07-09T08:00:00Z" }
 ```
+
+`tier_points` = the score the tier is derived from — 50 per published recipe + 10 per like + 10 per favorite received from **other** users (ADR-012 amendment). `total_likes_received` likewise excludes the user's own likes.
 
 ## PATCH /users/me
 

@@ -146,8 +146,10 @@ export class ProfileService {
       // DB column is plain `text` ('user'|'admin', CLAUDE.md) — asserted at this boundary.
       role: row.user.role as "user" | "admin",
       tier: row.tier
-        ? { tier_id: row.tier.tierId, name: row.tier.name, min_likes: row.tier.minLikes }
+        ? { tier_id: row.tier.tierId, name: row.tier.name, min_points: row.tier.minPoints }
         : null,
+      // maintained by recalc_user_tier(); the floor of the next tier is min_points
+      tier_points: row.user.tierPoints,
       total_likes_received: row.totalLikesReceived,
       created_at: row.user.createdAt.toISOString(),
     };
