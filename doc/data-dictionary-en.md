@@ -18,7 +18,8 @@ Conventions: PK = Primary Key, FK = Foreign Key, UK = Unique | FK ON DELETE beha
 | display_name | VARCHAR(100) | NO | | Name shown to the community on posts and comments |
 | profile_picture_path | VARCHAR(500) | YES | | Supabase Storage object path, optional (ADR-009) |
 | role | ENUM('user','admin') | NO | | Access role; admin can access the Master Data console |
-| tier_id | BIGINT | YES | FK → master_tier | User tier from total likes, trigger-maintained (ADR-012) |
+| tier_id | BIGINT | YES | FK → master_tier | User tier from total points, trigger-maintained (ADR-012) |
+| tier_points | INT | NO | | Denormalized tier score: 50 per published recipe + 10 per like + 10 per favorite received from others |
 | created_at | DATETIME | NO | | Account creation time |
 | updated_at | DATETIME | NO | | Last updated, stamped by the `set_updated_at()` BEFORE UPDATE trigger |
 
@@ -50,13 +51,13 @@ Constraints: UNIQUE(name) per table | Admin "Delete" sets `is_active = FALSE`; r
 |--------|------|------|-----|-------------|
 | tier_id | BIGINT | NO | PK | Tier ID |
 | name | VARCHAR(100) | NO | UK | Tier name, e.g. Rookie, Commis Chef, Sous Chef, Master Chef |
-| min_likes | INT | NO | UK | Minimum total likes threshold — a user holds the highest tier whose threshold they meet |
+| min_points | INT | NO | UK | Minimum tier-points threshold — a user holds the highest tier whose threshold they meet |
 | is_active | BOOLEAN | NO | | Soft delete, same convention as other masters (ADR-003) |
 | icon_path | VARCHAR(500) | YES | | Optional icon, object path in the `master-icons` bucket (ADR-009) |
 | created_at | DATETIME | NO | | Created time |
 | updated_at | DATETIME | NO | | Last updated, stamped by the `set_updated_at()` BEFORE UPDATE trigger |
 
-Constraints: UNIQUE(name), UNIQUE(min_likes) | `users.tier_id` is maintained by triggers on recipe_like (insert/delete), recipe (delete), and users (insert) via `recalc_user_tier()` — counts likes across all existing recipes of the user, any status
+Constraints: UNIQUE(name), UNIQUE(min_points) | `users.tier_id` and `users.tier_points` are maintained by triggers on recipe_like (insert/delete), recipe_favorite (insert/delete), recipe (insert / status-change update / delete), and users (insert) via `recalc_user_tier()` — score = 50 per published recipe + 10 per like + 10 per favorite received from other users, across the user's recipes in any status (ADR-012 amendment)
 
 ---
 

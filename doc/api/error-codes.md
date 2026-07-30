@@ -79,8 +79,8 @@ Every error response uses the envelope from [README.md](README.md#conventions):
 | Status | Code | Endpoint | When |
 |---|---|---|---|
 | 403 | `FORBIDDEN` | every route in this module | Caller's `role !== 'admin'` |
-| 400 | `VALIDATION_ERROR` | POST/PATCH `/admin/master/{type}` | `min_likes` missing for `type=tiers` |
-| 409 | `DUPLICATE_ENTRY` | POST/PATCH `/admin/master/{type}` | `name` (or `min_likes` for tiers) already exists among active entries — per ADR-003, creating with a name that matches an *inactive* row reactivates it instead of erroring |
+| 400 | `VALIDATION_ERROR` | POST/PATCH `/admin/master/{type}` | `min_points` missing for `type=tiers` |
+| 409 | `DUPLICATE_ENTRY` | POST/PATCH `/admin/master/{type}` | `name` (or `min_points` for tiers) already exists among active entries — per ADR-003, creating with a name that matches an *inactive* row reactivates it instead of erroring |
 | 404 | `ENTRY_NOT_FOUND` | PATCH/DELETE `/admin/master/{type}/{id}` | No entry with that id for that type |
 
 ## Masters — `/master/{type}` (public)

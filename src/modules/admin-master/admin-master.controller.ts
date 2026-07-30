@@ -39,7 +39,7 @@ export const adminMasterController = new Elysia({ prefix: "/admin/master" })
         tags: ["Admin"],
         summary: "List master data",
         description:
-          "Ordered by name A→Z (tiers by min_likes). in_use_count feeds the delete warning (AC 7).",
+          "Ordered by name A→Z (tiers by min_points). in_use_count feeds the delete warning (AC 7).",
       },
     },
   )
@@ -60,7 +60,7 @@ export const adminMasterController = new Elysia({ prefix: "/admin/master" })
         summary: "Add entry",
         description:
           "A name matching an inactive entry reactivates it (ADR-003). Duplicates (name, or " +
-          "min_likes for tiers, case-insensitive) → 409 DUPLICATE_ENTRY. Tiers require min_likes.",
+          "min_points for tiers, case-insensitive) → 409 DUPLICATE_ENTRY. Tiers require min_points.",
       },
     },
   )

@@ -7,13 +7,14 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-// ADR-012: user tier from total likes across own recipes
+// ADR-012 (+ amendment): user tier from points earned across own recipes
 export const masterTier = pgTable("master_tier", {
   tierId: bigint("tier_id", { mode: "number" })
     .primaryKey()
     .generatedAlwaysAsIdentity(),
   name: varchar("name", { length: 100 }).notNull().unique(),
-  minLikes: integer("min_likes").notNull().unique(),
+  // 50/published recipe + 10/like + 10/favorite, self-engagement excluded
+  minPoints: integer("min_points").notNull().unique(),
   isActive: boolean("is_active").notNull().default(true),
   iconPath: varchar("icon_path", { length: 500 }), // master-icons object path (ADR-009)
   createdAt: timestamp("created_at", { withTimezone: true })

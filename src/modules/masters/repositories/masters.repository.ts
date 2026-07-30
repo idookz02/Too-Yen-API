@@ -18,11 +18,11 @@ export type MasterRow = {
   isActive: boolean;
   createdAt: Date;
   iconPath: string | null;
-  minLikes?: number;
+  minPoints?: number;
 };
 
 export class MastersRepository {
-  /** Active entries only, ordered by name (tiers by min_likes). */
+  /** Active entries only, ordered by name (tiers by min_points). */
   async listActive(
     type: MasterTypeParam,
     executor: Executor = db,
@@ -117,14 +117,14 @@ export class MastersRepository {
           .select()
           .from(masterTier)
           .where(eq(masterTier.isActive, true))
-          .orderBy(asc(masterTier.minLikes));
+          .orderBy(asc(masterTier.minPoints));
         return rows.map((r) => ({
           id: r.tierId,
           name: r.name,
           isActive: r.isActive,
           createdAt: r.createdAt,
           iconPath: r.iconPath,
-          minLikes: r.minLikes,
+          minPoints: r.minPoints,
         }));
       }
     }

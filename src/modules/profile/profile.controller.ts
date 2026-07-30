@@ -21,7 +21,8 @@ export const profileController = new Elysia({ prefix: "/users/me" })
     detail: {
       tags: ["Profile"],
       summary: "My profile",
-      description: "Tier (with min_likes) + total_likes_received across own recipes.",
+      description:
+        "Tier (with min_points) + current tier_points + total_likes_received across own recipes.",
     },
   })
 
