@@ -53,6 +53,18 @@ Every error response uses the envelope from [README.md](README.md#conventions):
 | 404 | `STEP_NOT_FOUND` | PUT `/recipes/{id}/steps/{stepNumber}/image` | No step with that number on the recipe |
 | 400 | `FILE_TOO_LARGE` | POST `/recipes/{id}/media`, PUT `.../steps/{n}/image` | Image > 5 MB or video > 50 MB input cap |
 
+### Cook mode (ADR-014)
+
+| Status | Code | Endpoint | When |
+|---|---|---|---|
+| 404 | `RECIPE_NOT_FOUND` | GET `/recipes/{id}/cook`, PUT `.../cook/steps/{n}`, POST `.../cook/complete` | No recipe with that id |
+| 403 | `FORBIDDEN` | same three | Recipe isn't published and the caller isn't its author |
+| 400 | `VALIDATION_ERROR` | PUT `/recipes/{id}/cook/steps/{stepNumber}` | No step with that `step_number` on the recipe |
+| 400 | `STEP_SKIPPED` | PUT `/recipes/{id}/cook/steps/{stepNumber}` | The step comes after the next unseen one — only the next step forward is accepted, which is what stops the 30-point award being farmed. Re-marking an already-seen step is fine (no-op) |
+| 400 | `STEPS_INCOMPLETE` | POST `/recipes/{id}/cook/complete` | The recipe has no steps, or not every step has been viewed yet |
+
+Confirming twice is **not** an error: the second call returns `200` with `points_awarded: 0`, same as completing your own recipe.
+
 ## Engagement — `/recipes/{id}/{like,favorite,comments}`, `/comments/{id}`
 
 | Status | Code | Endpoint | When |
@@ -73,6 +85,16 @@ Every error response uses the envelope from [README.md](README.md#conventions):
 | 502 | `VISION_API_ERROR` | POST `/search/by-image` | OpenAI call failed, or returned empty/malformed content |
 | 429 | `RATE_LIMITED` | POST `/search/by-image` | Over `RATE_LIMIT_IMAGE_SEARCH_MAX` (default 5/min per IP) |
 | 400 | `FILE_TOO_LARGE` | POST `/search/by-image` | Image > 5 MB input cap |
+
+## Cart — `/cart/*`
+
+| Status | Code | Endpoint | When |
+|---|---|---|---|
+| 400 | `VALIDATION_ERROR` | POST `/cart/items` | A `recipe_id` repeats across `items` — merge the entry client-side |
+| 400 | `VALIDATION_ERROR` | POST `/cart/items` | A recipe doesn't exist or isn't `published` (message lists the ids) |
+| 400 | `VALIDATION_ERROR` | POST `/cart/items` | An `ingredient_id` isn't part of that recipe (message lists each offending pair) |
+
+`POST /cart/missing` has no domain errors: unknown/unpublished recipe ids are dropped from the response instead of failing the call. The two `DELETE`s are idempotent — `204` whether or not the row was there.
 
 ## Admin Master — `/admin/master/*` (admin only)
 

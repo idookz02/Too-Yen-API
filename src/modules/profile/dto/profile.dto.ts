@@ -1,6 +1,13 @@
 import { t } from "elysia";
-import { PaginationQueryDTO } from "../../../shared/utils/pagination";
+import { PaginationMetaDTO, PaginationQueryDTO } from "../../../shared/utils/pagination";
 import { RecipeCardDTO } from "../../recipes/dto/recipes.dto";
+
+/** The user's badge — the same object the auth responses return. */
+export const TierDTO = t.Object({
+  tier_id: t.Number({ examples: [2] }),
+  name: t.String({ description: "Badge label to render.", examples: ["Silver"] }),
+  min_points: t.Number({ description: "Points this tier starts at.", examples: [200] }),
+});
 
 // ============================================================================
 // Request DTOs (doc/api/02-profile.md)
@@ -8,9 +15,15 @@ import { RecipeCardDTO } from "../../recipes/dto/recipes.dto";
 
 /** PATCH /users/me — display_name / password only; username is immutable (AC 6). */
 export const UpdateMeDTO = t.Object({
-  display_name: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+  display_name: t.Optional(t.String({ minLength: 1, maxLength: 100, examples: ["Sak"] })),
   // policy (min 8) enforced in the service so it maps to 400 PASSWORD_POLICY_VIOLATION
-  password: t.Optional(t.String()),
+  password: t.Optional(
+    t.String({
+      description:
+        "New password, min 8 chars (a shorter one is 400 PASSWORD_POLICY_VIOLATION, not " +
+        "a schema error). Send only when changing it — omit to leave it alone.",
+    }),
+  ),
 });
 export type UpdateMeInput = typeof UpdateMeDTO.static;
 
@@ -20,7 +33,14 @@ export const OwnRecipesQueryDTO = t.Composite([
   PaginationQueryDTO,
   t.Object({
     // omitted -> both published + private (decision 2026-07-10); drafts have /drafts
-    status: t.Optional(t.Union([t.Literal("published"), t.Literal("private")])),
+    status: t.Optional(
+      t.Union([t.Literal("published"), t.Literal("private")], {
+        description:
+          "Omit to get published + private together. Drafts are never here — they have " +
+          "their own /users/me/drafts list.",
+        examples: ["published"],
+      }),
+    ),
   }),
 ]);
 
@@ -29,29 +49,43 @@ export const OwnRecipesQueryDTO = t.Composite([
 // ============================================================================
 
 export const MeResponseDTO = t.Object({
-  user_id: t.Number(),
-  username: t.String(),
-  display_name: t.String(),
-  email: t.String({ format: "email" }),
-  profile_picture_url: t.Union([t.String(), t.Null()]),
-  role: t.Union([t.Literal("user"), t.Literal("admin")]),
-  tier: t.Union([
-    t.Object({ tier_id: t.Number(), name: t.String(), min_points: t.Number() }),
-    t.Null(),
-  ]),
-  tier_points: t.Number({ examples: [260] }),
-  total_likes_received: t.Number(),
-  created_at: t.String({ format: "date-time" }),
+  user_id: t.Number({ examples: [7] }),
+  username: t.String({ description: "Immutable — PATCH cannot change it.", examples: ["sakkarin"] }),
+  display_name: t.String({ examples: ["Sak"] }),
+  email: t.String({ format: "email", examples: ["a@b.com"] }),
+  profile_picture_url: t.Union([t.String(), t.Null()], {
+    description: "Public Supabase URL, or null when the user has no avatar.",
+  }),
+  role: t.Union([t.Literal("user"), t.Literal("admin")], {
+    description: "`admin` unlocks the /admin/master/* screens.",
+    examples: ["user"],
+  }),
+  tier: t.Union([TierDTO, t.Null()], {
+    description: "null until the user's points reach the lowest tier's min_points.",
+  }),
+  tier_points: t.Number({
+    description:
+      "The score behind the badge (ADR-012 + ADR-014): 50 per published recipe, 10 per " +
+      "like and 10 per favorite received from OTHER users, 30 per completed cook — both " +
+      "as the author and as the cook. Recomputed by a DB trigger, never incremented, so " +
+      "unpublishing or an unlike lowers it again. Next-tier progress = this vs the next " +
+      "tier's min_points from GET /master/tiers.",
+    examples: [260],
+  }),
+  total_likes_received: t.Number({
+    description: "Raw likes across the user's recipes — a display stat, not the tier input.",
+    examples: [42],
+  }),
+  created_at: t.String({ format: "date-time", examples: ["2026-07-09T08:46:51.000Z"] }),
 });
 
-export const AvatarResponseDTO = t.Object({ profile_picture_url: t.String() });
+export const AvatarResponseDTO = t.Object({
+  profile_picture_url: t.String({
+    description: "URL of the new avatar — already compressed; the old file is deleted.",
+  }),
+});
 
 export const CardListResponseDTO = t.Object({
   data: t.Array(RecipeCardDTO),
-  pagination: t.Object({
-    page: t.Number(),
-    limit: t.Number(),
-    total: t.Number(),
-    total_pages: t.Number(),
-  }),
+  pagination: PaginationMetaDTO,
 });

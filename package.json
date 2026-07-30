@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "db:check": "bun run scripts/check-db.ts",
     "smoke": "bun run scripts/smoke.ts",
+    "postman:gen": "bun run scripts/gen-postman.ts",
     "storage:cleanup": "bun run scripts/storage-cleanup.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run src/db/migrate.ts",

@@ -1,7 +1,7 @@
 # Too-Yen — Data Dictionary (English)
 
 References: `too-yen-erd.mermaid`, ADR-001 – ADR-012 | Last updated 2026-07-09
-Status: deployed on Supabase project `too-yen` (18 tables — `recipe_cook_progress` added by `011_cook_progress.sql`) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
+Status: deployed on Supabase project `too-yen` (19 tables — `recipe_cook_progress` added by `011_cook_progress.sql`, `cart_item` by `012_cart_item.sql`) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
 
 Conventions: PK = Primary Key, FK = Foreign Key, UK = Unique | FK ON DELETE behavior noted per table
 
@@ -263,3 +263,17 @@ FK behavior: user_id CASCADE
 
 Constraints: PK(recipe_id, user_id) — the award is once per (recipe, user), so re-cooking cannot farm points | partial indexes on (recipe_id) and (user_id) WHERE completed_at IS NOT NULL feed recalc_user_tier()
 FK behavior: recipe_id CASCADE; user_id CASCADE — a deleted completion takes its 30+30 with it (trigger recalcs both sides)
+
+---
+
+## 15. cart_item — Shopping cart of missing ingredients (ADR-015)
+
+| Column | Type | Null | Key | Description |
+|--------|------|------|-----|-------------|
+| user_id | BIGINT | NO | PK, FK → users | Cart owner; always the JWT subject, never a request field |
+| recipe_id | BIGINT | NO | PK, FK → recipe | The recipe this item was added from — the cart stays grouped by it |
+| ingredient_id | BIGINT | NO | PK, FK → ingredient | What to buy. No amount/unit column: quantities are joined live from recipe_ingredient at read time |
+| created_at | DATETIME | NO | | When it was added |
+
+Constraints: PK(user_id, recipe_id, ingredient_id) — makes "add to cart" idempotent and serves both read paths as a prefix scan; the same ingredient needed by two recipes is deliberately two rows | indexes on (recipe_id) for the cascade and (ingredient_id) for the RESTRICT check
+FK behavior: user_id CASCADE; recipe_id CASCADE; ingredient_id RESTRICT — an ingredient sitting in someone's cart cannot be hard-deleted (masters soft-delete via is_active, ADR-003)
