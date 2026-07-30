@@ -309,6 +309,130 @@ section("search");
   ok("unit autocomplete -> 200", units.status === 200);
 }
 
+section("cart (ADR-015)");
+{
+  // a second published recipe sharing one ingredient with the first, so the
+  // summary has something to group: same ingredient + same unit must sum.
+  const data2 = {
+    recipe_name: `Smoke Cart Dish ${TS}`,
+    description: "Second recipe, shares an ingredient with the first",
+    cook_time_minutes: 10,
+    skill_level_id: masterIds["skill-levels"],
+    cooking_method_ids: [masterIds["cooking-methods"]],
+    category_id: masterIds["categories"],
+    equipment: [{ equipment_id: masterIds["equipment"] }],
+    ingredients: [
+      { name: `Smoke Ingredient ${TS}`, amount: 3, unit_name: "cup" }, // same master row + unit
+      { name: `Smoke Extra ${TS}` }, // no amount at all
+    ],
+    steps: [{ step_number: 1, instruction: "Combine." }],
+  };
+  const form2 = new FormData();
+  form2.append("data", JSON.stringify(data2));
+  form2.append("cover", await pngFile("cover2.png"));
+  const create2 = await api("/recipes", { method: "POST", token, form: form2 });
+  const recipe2Id: number = create2.data.recipe_id;
+  ok("second recipe created -> 201", create2.status === 201, create2.data);
+  const extraId: number =
+    create2.data.ingredients?.find((i: { name: string }) => i.name.includes("Extra"))
+      ?.ingredient_id ?? 0;
+  const pub2 = await api(`/recipes/${recipe2Id}/publish`, { method: "POST", token });
+  ok("second recipe published -> 200", pub2.status === 200);
+
+  // ---- 1. diff ----
+  const missAll = await api("/cart/missing", {
+    method: "POST",
+    token,
+    json: { recipe_ids: [recipeId, recipe2Id], ingredient_ids: [] },
+  });
+  ok("missing with an empty pantry -> everything is missing", missAll.status === 200 && missAll.data.data.length === 2 && missAll.data.data[0].missing_count === missAll.data.data[0].total_count, missAll.data);
+  ok("missing keeps the caller's recipe order", missAll.data.data?.[0]?.recipe_id === recipeId && missAll.data.data?.[1]?.recipe_id === recipe2Id);
+  // read the first recipe's amount rather than assuming it — earlier sections edit that recipe
+  const baseAmount: number = missAll.data.data?.[0]?.missing?.[0]?.amount;
+  ok("missing carries the recipe's live amount/unit", typeof baseAmount === "number" && missAll.data.data[0].missing[0].unit_name === "cup", missAll.data.data?.[0]?.missing);
+
+  const missHave = await api("/cart/missing", {
+    method: "POST",
+    token,
+    json: { recipe_ids: [recipeId, recipe2Id], ingredient_ids: [ingredientId] },
+  });
+  const r1 = missHave.data.data?.find((d: { recipe_id: number }) => d.recipe_id === recipeId);
+  const r2 = missHave.data.data?.find((d: { recipe_id: number }) => d.recipe_id === recipe2Id);
+  ok("an ingredient I have drops out of missing", r1?.missing_count === 0 && r1?.have_count === 1, r1);
+  ok("the other recipe still needs its remaining one", r2?.missing_count === 1 && r2?.missing?.[0]?.ingredient_id === extraId, r2);
+  ok("an unpublished/unknown recipe id is omitted, not an error", (await api("/cart/missing", { method: "POST", token, json: { recipe_ids: [recipeId, 999999999], ingredient_ids: [] } })).data.data.length === 1);
+
+  // ---- 2. add ----
+  const add = await api("/cart/items", {
+    method: "POST",
+    token,
+    json: {
+      items: [
+        { recipe_id: recipeId, ingredient_ids: [ingredientId] },
+        { recipe_id: recipe2Id, ingredient_ids: [ingredientId, extraId] },
+      ],
+    },
+  });
+  ok("add missing per recipe -> 3 rows", add.status === 200 && add.data.added === 3 && add.data.total_items === 3, add.data);
+
+  const addAgain = await api("/cart/items", {
+    method: "POST",
+    token,
+    json: { items: [{ recipe_id: recipeId, ingredient_ids: [ingredientId] }] },
+  });
+  ok("re-adding is idempotent (skipped, not an error)", addAgain.status === 200 && addAgain.data.added === 0 && addAgain.data.skipped === 1, addAgain.data);
+
+  const bad = await api("/cart/items", {
+    method: "POST",
+    token,
+    json: { items: [{ recipe_id: recipeId, ingredient_ids: [extraId] }] },
+  });
+  ok("an ingredient outside the recipe -> 400 VALIDATION_ERROR", bad.status === 400 && bad.data.error.code === "VALIDATION_ERROR", bad.data);
+
+  const inCart = await api("/cart/missing", { method: "POST", token, json: { recipe_ids: [recipeId], ingredient_ids: [] } });
+  ok("missing now reports in_cart", inCart.data.data?.[0]?.missing?.[0]?.in_cart === true);
+
+  // ---- 3. read grouped ----
+  const cart = await api("/cart", { token });
+  ok("cart is grouped by recipe", cart.status === 200 && cart.data.total_items === 3 && cart.data.data.length === 2, cart.data);
+  const g1 = cart.data.data?.find((g: { recipe_id: number }) => g.recipe_id === recipeId);
+  ok("quantities are joined live from the recipe", g1?.items?.[0]?.amount === baseAmount && g1?.items?.[0]?.unit_name === "cup", g1);
+  const one = await api(`/cart?recipe_id=${recipe2Id}`, { token });
+  ok("?recipe_id narrows to one group", one.data.data.length === 1 && one.data.data[0].item_count === 2);
+
+  // ---- 4. summary ----
+  const sum = await api("/cart/summary", { token });
+  const shared = sum.data.data?.find((d: { ingredient_id: number }) => d.ingredient_id === ingredientId);
+  ok(`summary sums ${baseAmount} cup + 3 cup across recipes`, sum.status === 200 && shared?.recipe_count === 2 && shared?.quantities?.length === 1 && shared.quantities[0].amount === baseAmount + 3 && shared.quantities[0].unit_name === "cup", shared);
+  const extra = sum.data.data?.find((d: { ingredient_id: number }) => d.ingredient_id === extraId);
+  ok("an ingredient with no amount gets a null quantity entry", extra?.quantities?.length === 1 && extra.quantities[0].amount === null, extra);
+
+  // ---- live join + orphan: drop the shared ingredient from recipe 2 ----
+  const editForm = new FormData();
+  editForm.append("data", JSON.stringify({ ingredients: [{ name: `Smoke Extra ${TS}` }] }));
+  const edit = await api(`/recipes/${recipe2Id}`, { method: "PATCH", token, form: editForm });
+  ok("recipe 2 edited to drop the shared ingredient -> 200", edit.status === 200, edit.data);
+
+  const afterEdit = await api(`/cart?recipe_id=${recipe2Id}`, { token });
+  const orphan = afterEdit.data.data?.[0]?.items?.find((i: { ingredient_id: number }) => i.ingredient_id === ingredientId);
+  ok("the orphaned row stays in the cart with a null amount", orphan !== undefined && orphan.amount === null && orphan.unit_name === null, afterEdit.data);
+
+  const sum2 = await api("/cart/summary", { token });
+  const shared2 = sum2.data.data?.find((d: { ingredient_id: number }) => d.ingredient_id === ingredientId);
+  ok("summary drops the orphan out of the cup sum, keeps it as null", shared2?.quantities?.length === 2 && shared2.quantities.some((q: { amount: number | null }) => q.amount === baseAmount) && shared2.quantities.some((q: { amount: number | null }) => q.amount === null), shared2);
+
+  // ---- 5. delete ----
+  const delItem = await api(`/cart/recipes/${recipeId}/items/${ingredientId}`, { method: "DELETE", token });
+  ok("delete one item -> 204", delItem.status === 204);
+  ok("deleting it again is idempotent -> 204", (await api(`/cart/recipes/${recipeId}/items/${ingredientId}`, { method: "DELETE", token })).status === 204);
+  const delGroup = await api(`/cart/recipes/${recipe2Id}`, { method: "DELETE", token });
+  ok("clear a recipe group -> 204", delGroup.status === 204);
+  ok("cart is empty again", (await api("/cart", { token })).data.total_items === 0);
+
+  const del2 = await api(`/recipes/${recipe2Id}`, { method: "DELETE", token });
+  ok("second recipe cleaned up -> 204", del2.status === 204);
+}
+
 section("engagement");
 {
   const like1 = await api(`/recipes/${recipeId}/like`, { method: "PUT", token });

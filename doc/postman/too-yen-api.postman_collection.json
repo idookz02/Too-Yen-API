@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Too-Yen API",
-    "description": "Generated from the live /swagger/json OpenAPI doc (doc/api/*.md is the authoritative spec). Run 'Auth > Login' first — it auto-saves access_token into the collection variable used by every other request.",
+    "description": "Generated from the live /swagger/json OpenAPI doc — regenerate with `bun run postman:gen` after changing any route (doc/api/*.md stays the authoritative spec).\n\nRun **Auth > Log in** first: it saves `access_token` into the collection variable every other request sends as a Bearer token. Optional query parameters are listed but unchecked, so each request works as-is.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -46,6 +46,7 @@
     },
     {
       "name": "Auth",
+      "description": "Sign up, login, forgot password (Module 1)",
       "item": [
         {
           "name": "Sign up",
@@ -66,28 +67,32 @@
               "variable": [],
               "query": []
             },
+            "description": "Create an account (multipart/form-data, optional profile_picture → avatars bucket). The DB trigger assigns the starting tier (ADR-012). 409 DUPLICATE_ACCOUNT when email or username already exists.",
+            "auth": {
+              "type": "noauth"
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "email",
                   "type": "text",
-                  "value": "user@example.com"
+                  "value": "a@b.com"
                 },
                 {
                   "key": "username",
                   "type": "text",
-                  "value": "string"
+                  "value": "sakkarin"
                 },
                 {
                   "key": "password",
                   "type": "text",
-                  "value": "string"
+                  "value": ""
                 },
                 {
                   "key": "display_name",
                   "type": "text",
-                  "value": "string"
+                  "value": "Sak"
                 },
                 {
                   "key": "profile_picture",
@@ -95,9 +100,6 @@
                   "src": []
                 }
               ]
-            },
-            "auth": {
-              "type": "noauth"
             }
           },
           "response": []
@@ -106,7 +108,12 @@
           "name": "Log in",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/auth/login",
               "host": [
@@ -121,23 +128,18 @@
               "variable": [],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "username",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "password",
-                  "type": "text",
-                  "value": "string"
-                }
-              ]
-            },
+            "description": "401 INVALID_CREDENTIALS on wrong username/password.",
             "auth": {
               "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"sakkarin\",\n  \"password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": [],
@@ -160,7 +162,12 @@
           "name": "Forgot password — verify account",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/auth/forgot-password/check",
               "host": [
@@ -176,18 +183,18 @@
               "variable": [],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "identifier",
-                  "type": "text",
-                  "value": "string"
-                }
-              ]
-            },
+            "description": "Issues a 10-minute reset token. [Amended 2026-07-10] `identifier` must be the account email — a username alone is rejected (404 ACCOUNT_NOT_FOUND).",
             "auth": {
               "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"a@b.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -196,7 +203,12 @@
           "name": "Forgot password — set a new password",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/auth/forgot-password/reset",
               "host": [
@@ -212,28 +224,18 @@
               "variable": [],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "reset_token",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "new_password",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "confirm_password",
-                  "type": "text",
-                  "value": "string"
-                }
-              ]
-            },
+            "description": "400 PASSWORD_MISMATCH when confirm differs; 401 INVALID_RESET_TOKEN on bad/expired token.",
             "auth": {
               "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reset_token\": \"\",\n  \"new_password\": \"\",\n  \"confirm_password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -242,6 +244,7 @@
     },
     {
       "name": "Profile",
+      "description": "My profile, avatar, saved/drafts/own lists (Module 2)",
       "item": [
         {
           "name": "My profile",
@@ -249,7 +252,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/users/me/",
+              "raw": "{{base_url}}/api/v1/users/me",
               "host": [
                 "{{base_url}}"
               ],
@@ -262,6 +265,7 @@
               "variable": [],
               "query": []
             },
+            "description": "Tier (with min_points) + current tier_points + total_likes_received across own recipes.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -279,9 +283,14 @@
           "name": "Edit profile",
           "request": {
             "method": "PATCH",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
-              "raw": "{{base_url}}/api/v1/users/me/",
+              "raw": "{{base_url}}/api/v1/users/me",
               "host": [
                 "{{base_url}}"
               ],
@@ -294,21 +303,7 @@
               "variable": [],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "display_name",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "password",
-                  "type": "text",
-                  "value": "string"
-                }
-              ]
-            },
+            "description": "username is immutable (AC 6). Password shorter than 8 chars → 400 PASSWORD_POLICY_VIOLATION.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -318,6 +313,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"display_name\": \"\",\n  \"password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -342,16 +346,7 @@
               "variable": [],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "file",
-                  "type": "file",
-                  "src": []
-                }
-              ]
-            },
+            "description": "Uploads the new picture and deletes the old file (ADR-009).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -359,6 +354,16 @@
                   "key": "token",
                   "value": "{{access_token}}",
                   "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
                 }
               ]
             }
@@ -371,7 +376,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/users/me/saved-recipes?page=1&limit=20",
+              "raw": "{{base_url}}/api/v1/users/me/saved-recipes",
               "host": [
                 "{{base_url}}"
               ],
@@ -396,6 +401,7 @@
                 }
               ]
             },
+            "description": "Favorited posts, latest save first (AC 5); other users' private posts are filtered out.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -415,7 +421,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/users/me/drafts?page=1&limit=20",
+              "raw": "{{base_url}}/api/v1/users/me/drafts",
               "host": [
                 "{{base_url}}"
               ],
@@ -440,6 +446,7 @@
                 }
               ]
             },
+            "description": "Own drafts, most recently edited first.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -459,7 +466,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/users/me/recipes?page=1&limit=20&status=published",
+              "raw": "{{base_url}}/api/v1/users/me/recipes",
               "host": [
                 "{{base_url}}"
               ],
@@ -489,6 +496,7 @@
                 }
               ]
             },
+            "description": "Own published/private posts; omit status for both (drafts live at /users/me/drafts).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -506,6 +514,7 @@
     },
     {
       "name": "Recipes",
+      "description": "Feed, CRUD, publish/visibility, media (Module 3)",
       "item": [
         {
           "name": "Home feed",
@@ -513,7 +522,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/recipes/?page=1&limit=20&sort=newest",
+              "raw": "{{base_url}}/api/v1/recipes",
               "host": [
                 "{{base_url}}"
               ],
@@ -537,58 +546,11 @@
                 {
                   "key": "sort",
                   "value": "newest",
-                  "description": "newest | most_liked | most_favorited | recommended",
                   "disabled": true
                 }
               ]
             },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Home feed (recommended)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "description": "Personalized order from the caller's own recipes, favorites and likes (ADR-013). Hides their own posts and already-favorited recipes.",
-            "url": {
-              "raw": "{{base_url}}/api/v1/recipes/?page=1&limit=20&sort=recommended",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "recipes"
-              ],
-              "variable": [],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "1",
-                  "disabled": true
-                },
-                {
-                  "key": "limit",
-                  "value": "20",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "recommended"
-                }
-              ]
-            },
+            "description": "Published recipes; sort=newest|most_liked|most_favorited|recommended (default newest). recommended personalizes the order from the caller's own recipes, favorites and likes (ADR-013) and hides their own posts and already-favorited recipes.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -608,7 +570,7 @@
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/recipes/",
+              "raw": "{{base_url}}/api/v1/recipes",
               "host": [
                 "{{base_url}}"
               ],
@@ -620,13 +582,25 @@
               "variable": [],
               "query": []
             },
+            "description": "multipart/form-data — data: JSON string with the recipe fields (AC M1-5: partial allowed; ingredients find-or-created per ADR-001/007), cover: image file, each step's image: add a file part and name it in that step's image_field (e.g. data.steps[0].image_field=\"s1\" + form file s1), publish=true: validate + publish immediately. ALL-OR-NOTHING: a failed upload or failed publish validation rolls the whole creation back.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "data",
                   "type": "text",
-                  "value": "{\"recipe_name\":\"string\",\"description\":\"string\",\"cook_time_minutes\":0,\"servings\":0,\"skill_level_id\":0,\"cooking_method_ids\":[0],\"category_id\":0,\"equipment_ids\":[0],\"ingredients\":[{\"name\":\"string\",\"amount\":0,\"unit_name\":\"string\"}],\"steps\":[{\"step_number\":0,\"instruction\":\"string\"}]}"
+                  "value": "{\n  \"recipe_name\": \"Tom Yum Goong\",\n  \"description\": \"Spicy Thai shrimp soup\",\n  \"cook_time_minutes\": 30,\n  \"servings\": 4,\n  \"skill_level_id\": 1,\n  \"cooking_method_ids\": [\n    2,\n    5\n  ],\n  \"category_id\": 3,\n  \"equipment\": [\n    {\n      \"equipment_id\": 4\n    },\n    {\n      \"name\": \"Air fryer\"\n    }\n  ],\n  \"ingredients\": [\n    {\n      \"ingredient_id\": 5,\n      \"amount\": 300,\n      \"unit_id\": 2\n    },\n    {\n      \"name\": \"Galangal\",\n      \"amount\": 2,\n      \"unit_name\": \"slice\"\n    }\n  ],\n  \"steps\": [\n    {\n      \"step_number\": 1,\n      \"instruction\": \"Boil the water\",\n      \"duration_minutes\": 5,\n      \"image_field\": \"step_img_1\"\n    },\n    {\n      \"step_number\": 2,\n      \"instruction\": \"Add the shrimp\",\n      \"duration_minutes\": 3,\n      \"image_field\": \"step_img_2\"\n    }\n  ]\n}",
+                  "description": "JSON string of the recipe fields. Give each step an `image_field` = the name of the form file part carrying its image (see the `step_img_1` part in the example), then add that file part to the same request."
                 },
                 {
                   "key": "cover",
@@ -639,19 +613,19 @@
                   "src": []
                 },
                 {
+                  "key": "step_img_1",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "step_img_2",
+                  "type": "file",
+                  "src": []
+                },
+                {
                   "key": "publish",
                   "type": "text",
-                  "value": "true"
-                }
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
+                  "value": "false"
                 }
               ]
             }
@@ -677,135 +651,12 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
-                }
-              ],
-              "query": []
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Cook mode",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "description": "Ingredients + steps + the caller's progress (ADR-014). Read-only; no progress row is created here.",
-            "url": {
-              "raw": "{{base_url}}/api/v1/recipes/:id/cook",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "recipes",
-                ":id",
-                "cook"
-              ],
-              "variable": [
-                {
-                  "key": "id",
-                  "value": "<id>"
-                }
-              ],
-              "query": []
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Mark cook step viewed",
-          "request": {
-            "method": "PUT",
-            "header": [],
-            "description": "Only the next unseen step is accepted (jumping ahead -> 400 STEP_SKIPPED). Idempotent; progress counts ordinal positions, so gapped step numbers work.",
-            "url": {
-              "raw": "{{base_url}}/api/v1/recipes/:id/cook/steps/:stepNumber",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "recipes",
-                ":id",
-                "cook",
-                "steps",
-                ":stepNumber"
-              ],
-              "variable": [
-                {
-                  "key": "id",
-                  "value": "<id>"
-                },
-                {
-                  "key": "stepNumber",
                   "value": "1"
                 }
               ],
               "query": []
             },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Confirm cooked (awards 30 + 30 points)",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "description": "Requires every step viewed (400 STEPS_INCOMPLETE otherwise). Awards 30 tier points to the author and 30 to the cook via a DB trigger, once per (recipe, user); own recipe awards nothing and a repeat call is a 200 no-op with points_awarded 0.",
-            "url": {
-              "raw": "{{base_url}}/api/v1/recipes/:id/cook/complete",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "recipes",
-                ":id",
-                "cook",
-                "complete"
-              ],
-              "variable": [
-                {
-                  "key": "id",
-                  "value": "<id>"
-                }
-              ],
-              "query": []
-            },
+            "description": "draft/private → owner only (403 FORBIDDEN).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -838,10 +689,21 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
+            },
+            "description": "Owner only; arrays in data replace the whole set. On a published recipe the update must not break completeness (400 INCOMPLETE_RECIPE). cover replaces the cover; a step's image_field naming a file part sets/replaces that step's image. publish is rejected here.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "body": {
               "mode": "formdata",
@@ -849,7 +711,8 @@
                 {
                   "key": "data",
                   "type": "text",
-                  "value": "{\"recipe_name\":\"string\",\"description\":\"string\",\"cook_time_minutes\":0,\"servings\":0,\"skill_level_id\":0,\"cooking_method_ids\":[0],\"category_id\":0,\"equipment_ids\":[0],\"ingredients\":[{\"name\":\"string\",\"amount\":0,\"unit_name\":\"string\"}],\"steps\":[{\"step_number\":0,\"instruction\":\"string\"}]}"
+                  "value": "{\n  \"recipe_name\": \"Tom Yum Goong\",\n  \"description\": \"Spicy Thai shrimp soup\",\n  \"cook_time_minutes\": 30,\n  \"servings\": 4,\n  \"skill_level_id\": 1,\n  \"cooking_method_ids\": [\n    2,\n    5\n  ],\n  \"category_id\": 3,\n  \"equipment\": [\n    {\n      \"equipment_id\": 4\n    },\n    {\n      \"name\": \"Air fryer\"\n    }\n  ],\n  \"ingredients\": [\n    {\n      \"ingredient_id\": 5,\n      \"amount\": 300,\n      \"unit_id\": 2\n    },\n    {\n      \"name\": \"Galangal\",\n      \"amount\": 2,\n      \"unit_name\": \"slice\"\n    }\n  ],\n  \"steps\": [\n    {\n      \"step_number\": 1,\n      \"instruction\": \"Boil the water\",\n      \"duration_minutes\": 5,\n      \"image_field\": \"step_img_1\"\n    },\n    {\n      \"step_number\": 2,\n      \"instruction\": \"Add the shrimp\",\n      \"duration_minutes\": 3,\n      \"image_field\": \"step_img_2\"\n    }\n  ]\n}",
+                  "description": "JSON string of the recipe fields. Give each step an `image_field` = the name of the form file part carrying its image (see the `step_img_1` part in the example), then add that file part to the same request."
                 },
                 {
                   "key": "cover",
@@ -862,19 +725,19 @@
                   "src": []
                 },
                 {
+                  "key": "step_img_1",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "step_img_2",
+                  "type": "file",
+                  "src": []
+                },
+                {
                   "key": "publish",
                   "type": "text",
-                  "value": "true"
-                }
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
+                  "value": "false"
                 }
               ]
             }
@@ -900,11 +763,136 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Hard delete + cascade + storage cleanup (AC M3-7, ADR-009).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cook mode",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/:id/cook",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes",
+                ":id",
+                "cook"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "description": "Ingredients + steps + the caller's progress. Read-only: no progress row is created here (it appears on the first PUT). draft/private → owner only.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Mark a cook step as viewed",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/:id/cook/steps/:stepNumber",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes",
+                ":id",
+                "cook",
+                "steps",
+                ":stepNumber"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                },
+                {
+                  "key": "stepNumber",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "description": "Idempotent; only the next unseen step is accepted (jumping ahead → 400 STEP_SKIPPED, which is what keeps the completion award from being farmed). Progress counts ordinal positions, so step numbers with gaps still work.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm the dish is cooked",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/:id/cook/complete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes",
+                ":id",
+                "cook",
+                "complete"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "description": "Requires every step to have been viewed (400 STEPS_INCOMPLETE otherwise). Awards 30 tier points to the author and 30 to the cook via a DB trigger (ADR-014); once per (recipe, user). Cooking your own recipe awards nothing, and a repeat call is a 200 no-op with points_awarded: 0.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -938,11 +926,12 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Validates the AC M2-1 checklist → 400 INCOMPLETE_RECIPE with details[]. Draft only; use /visibility for private↔published.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -960,7 +949,12 @@
           "name": "Toggle visibility",
           "request": {
             "method": "PATCH",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/recipes/:id/visibility",
               "host": [
@@ -976,21 +970,12 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "status",
-                  "type": "text",
-                  "value": "published"
-                }
-              ]
-            },
+            "description": "published ↔ private only (AC M3); private→published re-validates completeness.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1000,6 +985,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -1024,10 +1018,21 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
+            },
+            "description": "multipart. Second video → 409 VIDEO_LIMIT; a new is_cover=true unsets the previous cover.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "body": {
               "mode": "formdata",
@@ -1045,22 +1050,12 @@
                 {
                   "key": "is_cover",
                   "type": "text",
-                  "value": "true"
+                  "value": "false"
                 },
                 {
                   "key": "sort_order",
                   "type": "text",
                   "value": "0"
-                }
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
                 }
               ]
             }
@@ -1088,15 +1083,16 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 },
                 {
                   "key": "mediaId",
-                  "value": "<mediaId>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Also removes the file from the bucket. Removing the cover of a published recipe → 400 INCOMPLETE_RECIPE.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1132,14 +1128,25 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 },
                 {
                   "key": "stepNumber",
-                  "value": "<stepNumber>"
+                  "value": "1"
                 }
               ],
               "query": []
+            },
+            "description": "One image per step; replaces (and deletes) the existing file.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "body": {
               "mode": "formdata",
@@ -1150,16 +1157,6 @@
                   "src": []
                 }
               ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
-                }
-              ]
             }
           },
           "response": []
@@ -1168,6 +1165,7 @@
     },
     {
       "name": "Engagement",
+      "description": "Like, favorite, comments (Module 4)",
       "item": [
         {
           "name": "Like (idempotent)",
@@ -1189,11 +1187,12 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "The DB trigger updates the post owner's tier automatically (ADR-012).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1227,7 +1226,7 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
@@ -1265,11 +1264,12 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Appears in the saved list immediately.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1303,7 +1303,7 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
@@ -1327,7 +1327,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/recipes/:id/comments?page=1&limit=20",
+              "raw": "{{base_url}}/api/v1/recipes/:id/comments",
               "host": [
                 "{{base_url}}"
               ],
@@ -1341,7 +1341,7 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": [
@@ -1357,6 +1357,7 @@
                 }
               ]
             },
+            "description": "Latest first (AC M2-5); soft-deleted comments never returned (ADR-008).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1390,26 +1391,12 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "comment_text",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "image",
-                  "type": "file",
-                  "src": []
-                }
-              ]
-            },
+            "description": "multipart; optional single image → comment-images bucket (ADR-009).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1417,6 +1404,21 @@
                   "key": "token",
                   "value": "{{access_token}}",
                   "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "comment_text",
+                  "type": "text",
+                  "value": ""
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": []
                 }
               ]
             }
@@ -1442,10 +1444,21 @@
               "variable": [
                 {
                   "key": "commentId",
-                  "value": "<commentId>"
+                  "value": "1"
                 }
               ],
               "query": []
+            },
+            "description": "Comment owner only (ADR-008); sets updated_at. image replaces the existing file; remove_image=true clears it.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
             },
             "body": {
               "mode": "formdata",
@@ -1453,7 +1466,7 @@
                 {
                   "key": "comment_text",
                   "type": "text",
-                  "value": "string"
+                  "value": ""
                 },
                 {
                   "key": "image",
@@ -1463,17 +1476,7 @@
                 {
                   "key": "remove_image",
                   "type": "text",
-                  "value": "true"
-                }
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{access_token}}",
-                  "type": "string"
+                  "value": "false"
                 }
               ]
             }
@@ -1499,11 +1502,12 @@
               "variable": [
                 {
                   "key": "commentId",
-                  "value": "<commentId>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Comment owner only — post owners cannot delete others' comments (ADR-008).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1521,6 +1525,7 @@
     },
     {
       "name": "Search",
+      "description": "Keyword + advanced search, recent, autocomplete (Module 5)",
       "item": [
         {
           "name": "Search recipes",
@@ -1528,7 +1533,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/search/recipes?page=1&limit=20&q=string&ingredient_ids=string&equipment_ids=string&max_cook_time=0&skill_level_id=0&category_id=0&sort=newest",
+              "raw": "{{base_url}}/api/v1/search/recipes",
               "host": [
                 "{{base_url}}"
               ],
@@ -1552,35 +1557,41 @@
                 },
                 {
                   "key": "q",
-                  "value": "string",
-                  "description": "Keyword against name/description",
+                  "value": "",
+                  "description": "Keyword — scored as matched tokens ÷ tokens typed",
                   "disabled": true
                 },
                 {
                   "key": "ingredient_ids",
-                  "value": "string",
-                  "description": "CSV — recipe must contain ALL listed ingredients",
+                  "value": "5,8",
+                  "description": "CSV — pooled with equipment_ids into the `items` field",
                   "disabled": true
                 },
                 {
                   "key": "equipment_ids",
-                  "value": "string",
-                  "description": "CSV — recipe uses ANY of the listed equipment",
+                  "value": "1,4",
+                  "description": "CSV — pooled with ingredient_ids into the `items` field",
+                  "disabled": true
+                },
+                {
+                  "key": "min_match",
+                  "value": "0",
+                  "description": "match_pct floor",
                   "disabled": true
                 },
                 {
                   "key": "max_cook_time",
-                  "value": "0",
+                  "value": "1",
                   "disabled": true
                 },
                 {
                   "key": "skill_level_id",
-                  "value": "0",
+                  "value": "1",
                   "disabled": true
                 },
                 {
                   "key": "category_id",
-                  "value": "0",
+                  "value": "1",
                   "disabled": true
                 },
                 {
@@ -1590,6 +1601,7 @@
                 }
               ]
             },
+            "description": "Every criterion is optional AND soft (amended 2026-07-29): fill in just a keyword, or just a skill level, or just an equipment id — adding more never removes results, it only moves the percentage. A recipe needs to satisfy at least one filled-in criterion (match_pct > 0). Scoring is query coverage, one weight per FIELD filled in: q = matched tokens ÷ tokens typed, items = (ingredient + equipment ids matched) ÷ ids sent (both lists pooled into one field), skill_level / category / cook_time = 100 or 0; match_pct = mean of those. criteria_match on each card shows the breakdown. /search/match measures recipe coverage instead. Optional min_match=0-100 floor. Omitted sort = match when anything was filled in, newest otherwise. A non-empty q is saved to recent searches.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1609,7 +1621,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/search/match?page=1&limit=20&ingredient_ids=string&equipment_ids=string&min_match=0",
+              "raw": "{{base_url}}/api/v1/search/match",
               "host": [
                 "{{base_url}}"
               ],
@@ -1633,13 +1645,13 @@
                 },
                 {
                   "key": "ingredient_ids",
-                  "value": "string",
+                  "value": "5,8,12",
                   "description": "CSV — ingredients I have",
                   "disabled": true
                 },
                 {
                   "key": "equipment_ids",
-                  "value": "string",
+                  "value": "1,4",
                   "description": "CSV — equipment I have",
                   "disabled": true
                 },
@@ -1648,9 +1660,31 @@
                   "value": "0",
                   "description": "Overall match_pct floor",
                   "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Keyword — every token must match (hard AND). Does not affect match_pct.",
+                  "disabled": true
+                },
+                {
+                  "key": "max_cook_time",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "skill_level_id",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "category_id",
+                  "value": "1",
+                  "disabled": true
                 }
               ]
             },
+            "description": "Rank published recipes by how much of each recipe the given ingredient_ids/equipment_ids cover (% = matched ÷ recipe total per dimension; match_pct = average of the provided dimensions). Needs ≥ 1 matched item; sorted match_pct desc, then newest. Optional min_match=0-100 floor. At least one list is required. q / max_cook_time / skill_level_id / category_id (added 2026-07-29) narrow the result set as HARD filters — every q token must match — and never move match_pct, which stays pure recipe coverage. That is the mirror image of /search/recipes, where the same criteria are soft and scored. A q here is not saved to recent searches.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1683,6 +1717,7 @@
               "variable": [],
               "query": []
             },
+            "description": "Latest first, capped at 10.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1716,11 +1751,12 @@
               "variable": [
                 {
                   "key": "keyword",
-                  "value": "<keyword>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Idempotent — removing an unknown keyword still returns 204.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1740,7 +1776,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/ingredients?q=string&limit=0",
+              "raw": "{{base_url}}/api/v1/ingredients",
               "host": [
                 "{{base_url}}"
               ],
@@ -1753,16 +1789,19 @@
               "query": [
                 {
                   "key": "q",
-                  "value": "string",
+                  "value": "shr",
+                  "description": "Prefix to match against name (case-insensitive, trimmed). Blank/omitted returns the first `limit` entries ordered by name.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
-                  "value": "0",
+                  "value": "10",
+                  "description": "Max rows. Default 10, clamped to 20.",
                   "disabled": true
                 }
               ]
             },
+            "description": "Case-insensitive **substring** match on active ingredient names (`is_active = true`, soft-deleted hidden) — names that *start* with `q` are listed first, then the rest, each group A→Z. `%` and `_` in `q` are matched literally. `limit` default 10, max 20. Blank/omitted `q` returns the first `limit` names. Bearer required. Example: `?q=shr` → `[{ ingredient_id: 5, name: \"Shrimp\" }]`.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1782,7 +1821,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/units?q=string&limit=0",
+              "raw": "{{base_url}}/api/v1/units",
               "host": [
                 "{{base_url}}"
               ],
@@ -1795,16 +1834,19 @@
               "query": [
                 {
                   "key": "q",
-                  "value": "string",
+                  "value": "shr",
+                  "description": "Prefix to match against name (case-insensitive, trimmed). Blank/omitted returns the first `limit` entries ordered by name.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
-                  "value": "0",
+                  "value": "10",
+                  "description": "Max rows. Default 10, clamped to 20.",
                   "disabled": true
                 }
               ]
             },
+            "description": "Case-insensitive **substring** match on active unit names (`is_active = true`, soft-deleted hidden) — names that *start* with `q` are listed first, then the rest, each group A→Z. `%` and `_` in `q` are matched literally. `limit` default 10, max 20. Blank/omitted `q` returns the first `limit` names. Bearer required. Example: `?q=tb` → `[{ unit_id: 2, name: \"tbsp\" }]`.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1819,7 +1861,52 @@
           "response": []
         },
         {
-          "name": "Search recipes from a food photo",
+          "name": "Equipment autocomplete",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/equipment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "equipment"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "shr",
+                  "description": "Prefix to match against name (case-insensitive, trimmed). Blank/omitted returns the first `limit` entries ordered by name.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Max rows. Default 10, clamped to 20.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Case-insensitive **substring** match on active equipment names (`is_active = true`, soft-deleted hidden) — names that *start* with `q` are listed first, then the rest, each group A→Z. `%` and `_` in `q` are matched literally. `limit` default 10, max 20. Blank/omitted `q` returns the first `limit` names. Bearer required. Example: `?q=an` → `[{ equipment_id: 3, name: \"Pan\" }]`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Search recipes from food photos",
           "request": {
             "method": "POST",
             "header": [],
@@ -1837,16 +1924,277 @@
               "variable": [],
               "query": []
             },
+            "description": "One-shot: GPT-4o-mini identifies what is in the photos, then searches. **One photo** — dish-name keyword hits first (relevance, match_pct 100), then pantry matches on the detected ingredients. **2–5 photos** (added 2026-07-29) — one basket of separate items: dish_name is null, the model reports only what it can actually see, and every card comes from the pantry match. Send several photos as repeated `image` parts. Detected names resolve to master rows by normalized name, so one name can match several rows (\"egg\" → Egg and Eggs). Rate-limited **per photo**, 5/min per IP, so one 5-photo call spends the budget. A photo that cannot be processed fails the whole request with 400 naming its position. 503 FEATURE_DISABLED without OPENAI_API_KEY; 502 VISION_API_ERROR on upstream failures.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "formdata",
               "formdata": [
                 {
                   "key": "image",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "1 photo → dish recognition + pantry match. 2–5 photos → treated as one basket of separate items: no dish, only what is visible."
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Cart",
+      "description": "Shopping cart of the ingredients a recipe needs and you don't have (Module 7, ADR-015). Typical UI flow: the user picks what they have on the search screen → **POST /cart/missing** with those same ids returns what each result recipe is short of → **POST /cart/items** adds the ones they tick → **GET /cart** renders the cart grouped by recipe and **GET /cart/summary** the one shopping list. Nothing about the user's kitchen is stored server-side, so the client must keep the selected `ingredient_ids` and send them on every /cart/missing call.",
+      "item": [
+        {
+          "name": "Diff searched recipes against the ingredients I have",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cart/missing",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cart",
+                "missing"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "Stateless — send back the same `ingredient_ids` you searched with; nothing is stored as a pantry. Returns, per recipe, the ingredients it needs that are not in that list, with the recipe's amount/unit and an `in_cart` flag. Recipe ids that are missing or not published are omitted from `data` (a search result can go stale, and answering for a draft would leak its ingredient list). Response order follows the order the recipe ids were sent in.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
                 }
               ]
             },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipe_ids\": [\n    10,\n    12\n  ],\n  \"ingredient_ids\": [\n    5,\n    8\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add missing ingredients to the cart",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cart/items",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cart",
+                "items"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "`{ items: [{ recipe_id, ingredient_ids }] }` — recipe A's missing 1,2 and recipe B's missing 3,4 in one call. Idempotent: re-adding counts as `skipped`, not an error. `400 VALIDATION_ERROR` when a recipe is not published, when a recipe_id repeats, or when an ingredient is not part of that recipe.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"recipe_id\": 10,\n      \"ingredient_ids\": [\n        1,\n        2\n      ]\n    },\n    {\n      \"recipe_id\": 12,\n      \"ingredient_ids\": [\n        3,\n        4\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get the cart grouped by recipe",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cart",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cart"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "recipe_id",
+                  "value": "10",
+                  "description": "Narrow to a single recipe's group. Omit for the whole cart.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Not paginated (a cart is small). Optional `?recipe_id=` narrows to one group. amount/unit are joined live from the recipe, so editing the recipe updates the cart; an ingredient the author later removed still shows, with null amount/unit.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Shopping list across every recipe in the cart",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cart/summary",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cart",
+                "summary"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "One entry per ingredient with `recipe_count` and a list of `quantities`. Amounts are summed only within the SAME unit — '200 g' and '2 ตัว' cannot add up, and lines with no amount form their own null entry (ADR-015). No unit conversion is attempted. Not paginated: a partial summary is not a summary.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove one ingredient from a recipe's group",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cart/recipes/:recipeId/items/:ingredientId",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cart",
+                "recipes",
+                ":recipeId",
+                "items",
+                ":ingredientId"
+              ],
+              "variable": [
+                {
+                  "key": "recipeId",
+                  "value": "1",
+                  "description": "Recipe the item was added from."
+                },
+                {
+                  "key": "ingredientId",
+                  "value": "1",
+                  "description": "Ingredient to remove from that group."
+                }
+              ],
+              "query": []
+            },
+            "description": "Idempotent — 204 even if it was not in the cart.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Clear one recipe's group",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cart/recipes/:recipeId",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cart",
+                "recipes",
+                ":recipeId"
+              ],
+              "variable": [
+                {
+                  "key": "recipeId",
+                  "value": "1",
+                  "description": "Recipe whose cart group to act on."
+                }
+              ],
+              "query": []
+            },
+            "description": "Idempotent — 204 even if the group was already empty.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1863,7 +2211,8 @@
       ]
     },
     {
-      "name": "Admin Master",
+      "name": "Admin",
+      "description": "Admin master-data management (Module 6)",
       "item": [
         {
           "name": "Master-data types",
@@ -1904,7 +2253,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/admin/master/:type?include_inactive=true",
+              "raw": "{{base_url}}/api/v1/admin/master/:type",
               "host": [
                 "{{base_url}}"
               ],
@@ -1918,17 +2267,19 @@
               "variable": [
                 {
                   "key": "type",
-                  "value": "<type>"
+                  "value": "skill-levels",
+                  "description": "Master-data type"
                 }
               ],
               "query": [
                 {
                   "key": "include_inactive",
-                  "value": "true",
+                  "value": "false",
                   "disabled": true
                 }
               ]
             },
+            "description": "Ordered by name A→Z (tiers by min_points). in_use_count feeds the delete warning (AC 7).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1946,7 +2297,12 @@
           "name": "Add entry",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/admin/master/:type",
               "host": [
@@ -1962,26 +2318,13 @@
               "variable": [
                 {
                   "key": "type",
-                  "value": "<type>"
+                  "value": "skill-levels",
+                  "description": "Master-data type"
                 }
               ],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "name",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "min_points",
-                  "type": "text",
-                  "value": "0"
-                }
-              ]
-            },
+            "description": "A name matching an inactive entry reactivates it (ADR-003). Duplicates (name, or min_points for tiers, case-insensitive) → 409 DUPLICATE_ENTRY. Tiers require min_points.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1991,6 +2334,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Expert\",\n  \"min_points\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -1999,7 +2351,12 @@
           "name": "Edit entry",
           "request": {
             "method": "PATCH",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{base_url}}/api/v1/admin/master/:type/:id",
               "host": [
@@ -2016,30 +2373,16 @@
               "variable": [
                 {
                   "key": "type",
-                  "value": "<type>"
+                  "value": "skill-levels"
                 },
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "name",
-                  "type": "text",
-                  "value": "string"
-                },
-                {
-                  "key": "min_points",
-                  "type": "text",
-                  "value": "0"
-                }
-              ]
-            },
+            "description": "Tier changes re-run recalc_user_tier for all users (ADR-012).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -2049,6 +2392,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"min_points\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -2074,15 +2426,175 @@
               "variable": [
                 {
                   "key": "type",
-                  "value": "<type>"
+                  "value": "skill-levels"
                 },
                 {
                   "key": "id",
-                  "value": "<id>"
+                  "value": "1"
                 }
               ],
               "query": []
             },
+            "description": "Sets is_active = false; existing recipes keep their references (AC 10).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Toggle entry status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/master/:type/:id/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "master",
+                ":type",
+                ":id",
+                "status"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "skill-levels"
+                },
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "description": "Sets is_active (true = reactivate, false = soft delete). Idempotent. Tier changes re-run recalc_user_tier (ADR-012).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload entry icon",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/master/:type/:id/icon",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "master",
+                ":type",
+                ":id",
+                "icon"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "skill-levels"
+                },
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "description": "One icon per entry; uploading again replaces it and deletes the old file. Compressed to WebP, 256 px long edge; input ≤ 5 MB → 400 FILE_TOO_LARGE.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete entry icon",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/master/:type/:id/icon",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "master",
+                ":type",
+                ":id",
+                "icon"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "skill-levels"
+                },
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ],
+              "query": []
+            },
+            "description": "Clears icon_path and removes the stored file. Idempotent.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -2099,7 +2611,8 @@
       ]
     },
     {
-      "name": "Masters",
+      "name": "Master",
+      "description": "Public master-data dropdowns (Module 6)",
       "item": [
         {
           "name": "List active master-data entries",
@@ -2120,13 +2633,22 @@
               "variable": [
                 {
                   "key": "type",
-                  "value": "<type>"
+                  "value": "skill-levels",
+                  "description": "Master-data type"
                 }
               ],
               "query": []
             },
+            "description": "Returns is_active = true entries for the given type (skill-levels | cooking-methods | categories | equipment | tiers), ordered by name (tiers by min_points). Used by dropdowns — no auth required.",
             "auth": {
-              "type": "noauth"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
             }
           },
           "response": []

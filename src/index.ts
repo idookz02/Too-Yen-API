@@ -8,6 +8,7 @@ import { env } from "./config/environment";
 import { AppError } from "./shared/utils/errors";
 import { adminMasterController } from "./modules/admin-master/admin-master.controller";
 import { authController } from "./modules/auth/auth.controller";
+import { cartController } from "./modules/cart/cart.controller";
 import { engagementController } from "./modules/engagement/engagement.controller";
 import { mastersController } from "./modules/masters/masters.controller";
 import { profileController } from "./modules/profile/profile.controller";
@@ -81,6 +82,7 @@ export const app = new Elysia()
       .use(engagementController)
       .use(searchController)
       .use(imageSearchController)
+      .use(cartController)
       .use(adminMasterController)
       .use(mastersController),
   );

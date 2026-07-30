@@ -74,6 +74,16 @@ Every error response uses the envelope from [README.md](README.md#conventions):
 | 429 | `RATE_LIMITED` | POST `/search/by-image` | Over `RATE_LIMIT_IMAGE_SEARCH_MAX` (default 5/min per IP) |
 | 400 | `FILE_TOO_LARGE` | POST `/search/by-image` | Image > 5 MB input cap |
 
+## Cart — `/cart/*`
+
+| Status | Code | Endpoint | When |
+|---|---|---|---|
+| 400 | `VALIDATION_ERROR` | POST `/cart/items` | A `recipe_id` repeats across `items` — merge the entry client-side |
+| 400 | `VALIDATION_ERROR` | POST `/cart/items` | A recipe doesn't exist or isn't `published` (message lists the ids) |
+| 400 | `VALIDATION_ERROR` | POST `/cart/items` | An `ingredient_id` isn't part of that recipe (message lists each offending pair) |
+
+`POST /cart/missing` has no domain errors: unknown/unpublished recipe ids are dropped from the response instead of failing the call. The two `DELETE`s are idempotent — `204` whether or not the row was there.
+
 ## Admin Master — `/admin/master/*` (admin only)
 
 | Status | Code | Endpoint | When |

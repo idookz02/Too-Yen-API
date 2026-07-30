@@ -39,6 +39,18 @@ export const globalPlugins = new Elysia({ name: "global-plugins" })
             description: "Keyword + advanced search, recent, autocomplete (Module 5)",
           },
           {
+            name: "Cart",
+            description:
+              "Shopping cart of the ingredients a recipe needs and you don't have " +
+              "(Module 7, ADR-015). Typical UI flow: the user picks what they have on " +
+              "the search screen → **POST /cart/missing** with those same ids returns " +
+              "what each result recipe is short of → **POST /cart/items** adds the ones " +
+              "they tick → **GET /cart** renders the cart grouped by recipe and " +
+              "**GET /cart/summary** the one shopping list. Nothing about the user's " +
+              "kitchen is stored server-side, so the client must keep the selected " +
+              "`ingredient_ids` and send them on every /cart/missing call.",
+          },
+          {
             name: "Admin",
             description: "Admin master-data management (Module 6)",
           },
