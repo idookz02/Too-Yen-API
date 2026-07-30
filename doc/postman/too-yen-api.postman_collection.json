@@ -316,7 +316,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"display_name\": \"\",\n  \"password\": \"\"\n}",
+              "raw": "{\n  \"display_name\": \"Sak\",\n  \"password\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -392,11 +392,13 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 }
               ]
@@ -437,11 +439,13 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 }
               ]
@@ -482,16 +486,19 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 },
                 {
                   "key": "status",
                   "value": "published",
+                  "description": "Omit to get published + private together. Drafts are never here — they have their own /users/me/drafts list.",
                   "disabled": true
                 }
               ]
@@ -536,16 +543,19 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
-                  "value": "newest",
+                  "value": "recommended",
+                  "description": "`newest` (default) · `most_liked` · `most_favorited` · `recommended`. **recommended** (ADR-013) scores published recipes against an affinity profile built from the caller's OWN recipes + favorites + likes — never from their search history. A brand-new account with no activity gets the `newest` ordering back, so the tab is always safe to show.",
                   "disabled": true
                 }
               ]
@@ -605,17 +615,20 @@
                 {
                   "key": "cover",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "Cover photo (≤ 5 MB). Required before a recipe can be published."
                 },
                 {
                   "key": "video",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "One video per recipe, ≤ 50 MB."
                 },
                 {
                   "key": "step_img_1",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "Example of a per-step image part. The real part name is whatever that step's `image_field` says — any name works, these two are only here so Swagger UI renders file pickers."
                 },
                 {
                   "key": "step_img_2",
@@ -625,7 +638,8 @@
                 {
                   "key": "publish",
                   "type": "text",
-                  "value": "false"
+                  "value": "true",
+                  "description": "**Create only** — validate and publish in the same request instead of a second call. Rejected on PATCH. Fails with 400 INCOMPLETE_RECIPE (with a `details` list) if anything required is still missing."
                 }
               ]
             }
@@ -651,7 +665,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -689,7 +704,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -717,17 +733,20 @@
                 {
                   "key": "cover",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "Cover photo (≤ 5 MB). Required before a recipe can be published."
                 },
                 {
                   "key": "video",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "One video per recipe, ≤ 50 MB."
                 },
                 {
                   "key": "step_img_1",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "Example of a per-step image part. The real part name is whatever that step's `image_field` says — any name works, these two are only here so Swagger UI renders file pickers."
                 },
                 {
                   "key": "step_img_2",
@@ -737,7 +756,8 @@
                 {
                   "key": "publish",
                   "type": "text",
-                  "value": "false"
+                  "value": "true",
+                  "description": "**Create only** — validate and publish in the same request instead of a second call. Rejected on PATCH. Fails with 400 INCOMPLETE_RECIPE (with a `details` list) if anything required is still missing."
                 }
               ]
             }
@@ -763,7 +783,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -802,7 +823,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -843,11 +865,13 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 },
                 {
                   "key": "stepNumber",
-                  "value": "1"
+                  "value": "1",
+                  "description": "The step the user just finished, by its own `step_number`. Only the **next unseen** step is accepted — jumping ahead is 400 STEP_SKIPPED; re-marking an earlier step is a no-op, so the call is safe to retry."
                 }
               ],
               "query": []
@@ -887,7 +911,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -926,7 +951,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -970,7 +996,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -988,7 +1015,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"published\"\n}",
+              "raw": "{\n  \"status\": \"private\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1018,7 +1045,8 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 }
               ],
               "query": []
@@ -1040,22 +1068,26 @@
                 {
                   "key": "file",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "Image (≤ 5 MB) or video (≤ 50 MB). Compressed server-side — images come back as .webp, so don't cache the filename you uploaded."
                 },
                 {
                   "key": "type",
                   "type": "text",
-                  "value": "image"
+                  "value": "image",
+                  "description": "Must match the file's real content — a mismatch is a 400. Max one video per recipe (409 VIDEO_LIMIT)."
                 },
                 {
                   "key": "is_cover",
                   "type": "text",
-                  "value": "false"
+                  "value": "true",
+                  "description": "Make this the cover, replacing the previous one. Publishing requires a cover, so the create flow should set it on the first image."
                 },
                 {
                   "key": "sort_order",
                   "type": "text",
-                  "value": "0"
+                  "value": "0",
+                  "description": "Gallery position, ascending."
                 }
               ]
             }
@@ -1083,11 +1115,13 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 },
                 {
                   "key": "mediaId",
-                  "value": "1"
+                  "value": "3",
+                  "description": "media_id from the recipe's `media` array."
                 }
               ],
               "query": []
@@ -1128,11 +1162,13 @@
               "variable": [
                 {
                   "key": "id",
-                  "value": "1"
+                  "value": "10",
+                  "description": "recipe_id."
                 },
                 {
                   "key": "stepNumber",
-                  "value": "1"
+                  "value": "1",
+                  "description": "The step's own `step_number` from the recipe — not its position in the array."
                 }
               ],
               "query": []
@@ -1154,7 +1190,8 @@
                 {
                   "key": "file",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "Replaces this step's image; the old file is deleted. ≤ 5 MB."
                 }
               ]
             }
@@ -1348,11 +1385,13 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 }
               ]
@@ -1533,7 +1572,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/search/recipes",
+              "raw": "{{base_url}}/api/v1/search/recipes?q=ต้มยำ",
               "host": [
                 "{{base_url}}"
               ],
@@ -1548,55 +1587,61 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 },
                 {
                   "key": "q",
-                  "value": "",
-                  "description": "Keyword — scored as matched tokens ÷ tokens typed",
-                  "disabled": true
+                  "value": "ต้มยำ",
+                  "description": "Keyword. Matches recipe name, description, ingredient names, author name, category/method/equipment names and step text (substring, so Thai works). Multi-word: each word is scored separately — **not** an AND, so 'ต้มยำ กุ้ง' still returns recipes matching only one of them, lower down. Saved to the user's recent searches automatically.",
+                  "disabled": false
                 },
                 {
                   "key": "ingredient_ids",
                   "value": "5,8",
-                  "description": "CSV — pooled with equipment_ids into the `items` field",
+                  "description": "CSV of ingredient ids the user ticked. Pooled with equipment_ids into ONE `items` score, so a 10-item list cannot outweigh the keyword.",
                   "disabled": true
                 },
                 {
                   "key": "equipment_ids",
                   "value": "1,4",
-                  "description": "CSV — pooled with ingredient_ids into the `items` field",
+                  "description": "CSV of equipment ids. Pooled with ingredient_ids into the `items` score.",
                   "disabled": true
                 },
                 {
                   "key": "min_match",
-                  "value": "0",
-                  "description": "match_pct floor",
+                  "value": "50",
+                  "description": "Hide cards below this match_pct (0–100). Omit to show everything scoring > 0.",
                   "disabled": true
                 },
                 {
                   "key": "max_cook_time",
-                  "value": "1",
+                  "value": "30",
+                  "description": "Minutes. **Soft** here: a slower recipe still appears, it just scores 0 on this field. A recipe with no cook time set also scores 0.",
                   "disabled": true
                 },
                 {
                   "key": "skill_level_id",
                   "value": "1",
+                  "description": "Soft — a different skill level still appears, scoring 0 on this field.",
                   "disabled": true
                 },
                 {
                   "key": "category_id",
-                  "value": "1",
+                  "value": "3",
+                  "description": "Soft, same as skill_level_id.",
                   "disabled": true
                 },
                 {
                   "key": "sort",
-                  "value": "newest",
+                  "value": "match",
+                  "description": "`match` · `relevance` · `newest` · `most_liked` · `most_favorited`. **Omit it** and the server picks: `match` as soon as any criterion is filled in, `newest` when the form is empty — which is usually what the UI wants.",
                   "disabled": true
                 }
               ]
@@ -1621,7 +1666,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/api/v1/search/match",
+              "raw": "{{base_url}}/api/v1/search/match?ingredient_ids=5,8,12",
               "host": [
                 "{{base_url}}"
               ],
@@ -1636,50 +1681,55 @@
                 {
                   "key": "page",
                   "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
                   "disabled": true
                 },
                 {
                   "key": "ingredient_ids",
                   "value": "5,8,12",
-                  "description": "CSV — ingredients I have",
-                  "disabled": true
+                  "description": "CSV of ingredients the user has. **At least one of ingredient_ids / equipment_ids is required** — sending neither is a 400, even though both are optional in the schema.",
+                  "disabled": false
                 },
                 {
                   "key": "equipment_ids",
                   "value": "1,4",
-                  "description": "CSV — equipment I have",
+                  "description": "CSV of equipment the user has. See the note on ingredient_ids.",
                   "disabled": true
                 },
                 {
                   "key": "min_match",
-                  "value": "0",
-                  "description": "Overall match_pct floor",
+                  "value": "60",
+                  "description": "Hide recipes the user can cook less than this much of (0–100).",
                   "disabled": true
                 },
                 {
                   "key": "q",
-                  "value": "",
-                  "description": "Keyword — every token must match (hard AND). Does not affect match_pct.",
+                  "value": "ต้มยำ",
+                  "description": "**Hard filter** — every token must match, and non-matching recipes are removed rather than ranked lower (the opposite of /search/recipes). Never moves match_pct. Not saved to recent searches — only /search/recipes does that.",
                   "disabled": true
                 },
                 {
                   "key": "max_cook_time",
-                  "value": "1",
+                  "value": "30",
+                  "description": "**Hard** ceiling in minutes — slower recipes are removed from the results.",
                   "disabled": true
                 },
                 {
                   "key": "skill_level_id",
                   "value": "1",
+                  "description": "**Hard** equality filter.",
                   "disabled": true
                 },
                 {
                   "key": "category_id",
-                  "value": "1",
+                  "value": "3",
+                  "description": "**Hard** equality filter.",
                   "disabled": true
                 }
               ]
@@ -1751,7 +1801,8 @@
               "variable": [
                 {
                   "key": "keyword",
-                  "value": "1"
+                  "value": "1",
+                  "description": "URL-encode it — keywords contain spaces and Thai. Deleting is idempotent (204)."
                 }
               ],
               "query": []
@@ -1790,13 +1841,13 @@
                 {
                   "key": "q",
                   "value": "shr",
-                  "description": "Prefix to match against name (case-insensitive, trimmed). Blank/omitted returns the first `limit` entries ordered by name.",
+                  "description": "**Substring** match on the name, case-insensitive and trimmed (changed from prefix-only on 2026-07-29) — `?q=an` reaches 'Frying Pan' and 'Saucepan'. Names that actually start with `q` are listed first, then the rest, each group A→Z. `%` and `_` are matched literally, so `?q=%` returns nothing rather than everything. Blank/omitted returns the first `limit` names A→Z. Soft-deleted entries are never returned.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "10",
-                  "description": "Max rows. Default 10, clamped to 20.",
+                  "description": "Max rows. Default 10, values above 20 are clamped to 20.",
                   "disabled": true
                 }
               ]
@@ -1835,13 +1886,13 @@
                 {
                   "key": "q",
                   "value": "shr",
-                  "description": "Prefix to match against name (case-insensitive, trimmed). Blank/omitted returns the first `limit` entries ordered by name.",
+                  "description": "**Substring** match on the name, case-insensitive and trimmed (changed from prefix-only on 2026-07-29) — `?q=an` reaches 'Frying Pan' and 'Saucepan'. Names that actually start with `q` are listed first, then the rest, each group A→Z. `%` and `_` are matched literally, so `?q=%` returns nothing rather than everything. Blank/omitted returns the first `limit` names A→Z. Soft-deleted entries are never returned.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "10",
-                  "description": "Max rows. Default 10, clamped to 20.",
+                  "description": "Max rows. Default 10, values above 20 are clamped to 20.",
                   "disabled": true
                 }
               ]
@@ -1880,13 +1931,13 @@
                 {
                   "key": "q",
                   "value": "shr",
-                  "description": "Prefix to match against name (case-insensitive, trimmed). Blank/omitted returns the first `limit` entries ordered by name.",
+                  "description": "**Substring** match on the name, case-insensitive and trimmed (changed from prefix-only on 2026-07-29) — `?q=an` reaches 'Frying Pan' and 'Saucepan'. Names that actually start with `q` are listed first, then the rest, each group A→Z. `%` and `_` are matched literally, so `?q=%` returns nothing rather than everything. Blank/omitted returns the first `limit` names A→Z. Soft-deleted entries are never returned.",
                   "disabled": true
                 },
                 {
                   "key": "limit",
                   "value": "10",
-                  "description": "Max rows. Default 10, clamped to 20.",
+                  "description": "Max rows. Default 10, values above 20 are clamped to 20.",
                   "disabled": true
                 }
               ]
@@ -1942,7 +1993,7 @@
                   "key": "image",
                   "type": "file",
                   "src": [],
-                  "description": "1 photo → dish recognition + pantry match. 2–5 photos → treated as one basket of separate items: no dish, only what is visible."
+                  "description": "**Repeat this same field name once per photo** (image, image, image…) — 1 to 5. 1 photo = dish mode: the dish is recognised and keyword-searched, plus a pantry match on what is visible. 2–5 photos = basket mode: they are read as separate things the user has, so no dish is returned. One unreadable photo fails the whole request with a 400 naming its position. Rate limiting bills **per photo** (5/min per IP), so one 5-photo call spends the whole minute's budget."
                 }
               ]
             }
@@ -2274,7 +2325,8 @@
               "query": [
                 {
                   "key": "include_inactive",
-                  "value": "false",
+                  "value": "true",
+                  "description": "Include soft-deleted entries (is_active = false). Default false. The admin screen needs true to let someone reactivate an entry.",
                   "disabled": true
                 }
               ]
@@ -2556,7 +2608,8 @@
                 {
                   "key": "file",
                   "type": "file",
-                  "src": []
+                  "src": [],
+                  "description": "One image; replaces any existing icon and deletes the old file. Compressed server-side, so the stored icon is .webp regardless of what was uploaded."
                 }
               ]
             }

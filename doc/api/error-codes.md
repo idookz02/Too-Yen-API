@@ -53,6 +53,18 @@ Every error response uses the envelope from [README.md](README.md#conventions):
 | 404 | `STEP_NOT_FOUND` | PUT `/recipes/{id}/steps/{stepNumber}/image` | No step with that number on the recipe |
 | 400 | `FILE_TOO_LARGE` | POST `/recipes/{id}/media`, PUT `.../steps/{n}/image` | Image > 5 MB or video > 50 MB input cap |
 
+### Cook mode (ADR-014)
+
+| Status | Code | Endpoint | When |
+|---|---|---|---|
+| 404 | `RECIPE_NOT_FOUND` | GET `/recipes/{id}/cook`, PUT `.../cook/steps/{n}`, POST `.../cook/complete` | No recipe with that id |
+| 403 | `FORBIDDEN` | same three | Recipe isn't published and the caller isn't its author |
+| 400 | `VALIDATION_ERROR` | PUT `/recipes/{id}/cook/steps/{stepNumber}` | No step with that `step_number` on the recipe |
+| 400 | `STEP_SKIPPED` | PUT `/recipes/{id}/cook/steps/{stepNumber}` | The step comes after the next unseen one — only the next step forward is accepted, which is what stops the 30-point award being farmed. Re-marking an already-seen step is fine (no-op) |
+| 400 | `STEPS_INCOMPLETE` | POST `/recipes/{id}/cook/complete` | The recipe has no steps, or not every step has been viewed yet |
+
+Confirming twice is **not** an error: the second call returns `200` with `points_awarded: 0`, same as completing your own recipe.
+
 ## Engagement — `/recipes/{id}/{like,favorite,comments}`, `/comments/{id}`
 
 | Status | Code | Endpoint | When |

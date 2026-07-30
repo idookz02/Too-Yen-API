@@ -17,6 +17,19 @@ type Json = Record<string, any>;
 
 const AUTHLESS = (path: string) => path === "/healthz" || path.startsWith("/api/v1/auth/");
 
+/**
+ * Query params to tick on even though the schema calls them optional, because
+ * the request is useless (or a 400) without them. Kept as an explicit list, not
+ * a "has examples → enable" rule: that rule would tick `?recipe_id=10` on
+ * GET /cart and silently turn the whole-cart request into a one-recipe one.
+ */
+const PREFILL: Record<string, string[]> = {
+  // ≥1 of ingredient_ids / equipment_ids is required at runtime → 400 otherwise
+  "GET /api/v1/search/match": ["ingredient_ids"],
+  // legal without params, but then it is just the feed — send a keyword
+  "GET /api/v1/search/recipes": ["q"],
+};
+
 // ============================ sample values ============================
 
 const ISO = "2026-07-30T10:00:00.000Z";
@@ -76,7 +89,7 @@ const scalar = (v: unknown): string => {
 
 // ============================ builders ============================
 
-function buildUrl(path: string, params: Json[]) {
+function buildUrl(path: string, params: Json[], prefill: string[] = []) {
   // /api/v1/cart/recipes/{recipeId} -> .../recipes/:recipeId
   const segments = path.split("/").filter(Boolean);
   const pathParts = segments.map((s) =>
@@ -90,7 +103,7 @@ function buildUrl(path: string, params: Json[]) {
       value: scalar(sample({ ...(p.schema ?? {}), examples: p.examples ?? p.schema?.examples })),
       description: p.description ?? undefined,
       // optional params stay visible but unchecked, so the request works as-is
-      disabled: p.required !== true,
+      disabled: p.required !== true && !prefill.includes(p.name),
     }));
 
   const variable = params
@@ -196,7 +209,7 @@ for (const [path, methods] of Object.entries<Json>(doc.paths)) {
       request: {
         method: method.toUpperCase(),
         header: [],
-        url: buildUrl(path, params),
+        url: buildUrl(path, params, PREFILL[`${method.toUpperCase()} ${path}`]),
         ...(op.description ? { description: op.description } : {}),
         auth: AUTHLESS(path)
           ? { type: "noauth" }
