@@ -13,8 +13,16 @@ References: home-menu.md, create-new-recipe.md, post-detail.md | Auth: Bearer
 
 ## GET /recipes — Home feed
 
-Query: `sort=newest|most_liked|most_favorited` (default newest — AC 6/7), `page`, `limit`
+Query: `sort=newest|most_liked|most_favorited|recommended` (default newest — AC 6/7), `page`, `limit`
 Published posts only.
+
+**`sort=recommended`** (decision 2026-07-30, ADR-013) — personalized order for the caller. Same card shape, same envelope; no `score` is exposed.
+
+- Signals: the caller's own finished recipes (`published`/`private`, weight 3, newest 10), favorites (weight 2, newest 20), likes (weight 1, newest 20). A recipe reachable from several sources counts once at its strongest weight. `recent_search` is **not** a signal.
+- Ranked by `score = 0.6 * affinity + 0.3 * freshness + 0.1 * engagement` (the components and the ordering are computed in SQL), where `affinity = 0.5 * ingredient + 0.3 * cooking_method + 0.2 * category` (each dimension = the share of the profile's weight it matches; ingredient weights carry an inverse-document-frequency factor), `freshness = 1/(1 + age_days/14)`, `engagement = likes/(likes + 10)`.
+- **Excluded from the results:** the caller's own posts, and recipes they already favorited (those live in `GET /users/me/saved-recipes`). Already-liked recipes still appear.
+- Affinity only ranks — it never filters. A user with no signals still gets a full page (score collapses to freshness + engagement).
+- Ordering is total: `score DESC, coalesce(published_at, created_at) DESC, recipe_id DESC`. Every other paginated list ends at `recipe_id DESC` too, so pages never repeat or drop a row.
 
 Response `200` (recipe card):
 

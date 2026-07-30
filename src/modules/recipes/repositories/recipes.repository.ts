@@ -20,6 +20,19 @@ import {
   users,
 } from "../../../db/schema";
 import type { RecipeSort } from "../dto/recipes.dto";
+import {
+  composeScore,
+  DIMENSION_WEIGHT,
+  ENGAGEMENT_K,
+  FRESHNESS_SCALE_DAYS,
+  OWN_SIGNAL_STATUSES,
+  SCORE_WEIGHT,
+  type AffinityProfile,
+  type AffinitySeedRow,
+  type AffinitySource,
+  type IngredientFrequency,
+  type WeightedId,
+} from "../recommend";
 import { badRequest } from "../../../shared/utils/errors";
 
 export type RecipeRow = typeof recipe.$inferSelect;
@@ -78,7 +91,9 @@ const likedByMeSql = (userId: number) =>
 const favoritedByMeSql = (userId: number) =>
   sql<boolean>`exists(select 1 from recipe_favorite rf where rf.recipe_id = ${recipe.recipeId} and rf.user_id = ${userId})`;
 
-/** Shared card projection — also reused by the search module. */
+/** Shared card projection — also reused by the search module. Every raw-SQL
+ *  field carries an explicit alias: drizzle requires one before the projection
+ *  can be selected from a subquery (the recommended feed does exactly that). */
 export const cardSelect = (userId: number) => ({
   recipeId: recipe.recipeId,
   recipeName: recipe.recipeName,
@@ -87,19 +102,107 @@ export const cardSelect = (userId: number) => ({
   authorId: users.userId,
   authorName: users.displayName,
   tierName: masterTier.name,
-  coverPath: coverPathSql,
-  likeCount: likeCountSql,
-  favoriteCount: favoriteCountSql,
-  commentCount: commentCountSql,
-  likedByMe: likedByMeSql(userId),
-  favoritedByMe: favoritedByMeSql(userId),
+  coverPath: coverPathSql.as("cover_path"),
+  likeCount: likeCountSql.as("like_count"),
+  favoriteCount: favoriteCountSql.as("favorite_count"),
+  commentCount: commentCountSql.as("comment_count"),
+  likedByMe: likedByMeSql(userId).as("liked_by_me"),
+  favoritedByMe: favoritedByMeSql(userId).as("favorited_by_me"),
 });
 
+/** Every paginated ordering ends with recipe_id so it is total: without a unique
+ *  last key, rows with an equal leading key can repeat or vanish across pages. */
+const STABLE_TIE_BREAK = desc(recipe.recipeId);
+
 export const SORT_ORDER: Record<RecipeSort, SQL[]> = {
-  newest: [desc(recipe.publishedAt)],
-  most_liked: [desc(likeCountSql), desc(recipe.publishedAt)],
-  most_favorited: [desc(favoriteCountSql), desc(recipe.publishedAt)],
+  newest: [desc(recipe.publishedAt), STABLE_TIE_BREAK],
+  most_liked: [desc(likeCountSql), desc(recipe.publishedAt), STABLE_TIE_BREAK],
+  most_favorited: [desc(favoriteCountSql), desc(recipe.publishedAt), STABLE_TIE_BREAK],
 };
+
+// ===== recommended feed (ADR-013) =====
+
+/** A card plus its score breakdown. The breakdown never leaves the server (the
+ *  API shape is unchanged) — it exists so `bun run smoke` can show why a recipe
+ *  ranked where it did. */
+export type ScoredCardRow = CardRow & {
+  score: number;
+  affinity: number;
+  freshness: number;
+  engagement: number;
+};
+
+/** `(values (id,w), ...) as p(id,w)` — the profile is at most a few dozen rows
+ *  (77 ingredients exist in total), so inlining it beats a temp table. */
+const weightedValues = (items: WeightedId[]): SQL =>
+  sql`(values ${sql.join(
+    items.map((i) => sql`(${i.id}::bigint, ${i.weight}::double precision)`),
+    sql`, `,
+  )}) as p(id, w)`;
+
+/** Share of the profile's weight in one dimension that this candidate matches,
+ *  in 0..1. An empty dimension contributes 0 rather than dividing by zero. */
+const dimensionSim = (items: WeightedId[], total: number, join: (values: SQL) => SQL): SQL =>
+  items.length === 0 || total <= 0
+    ? sql`0::double precision`
+    : sql`(coalesce((${join(weightedValues(items))}), 0) / ${total}::double precision)`;
+
+const affinitySql = (p: AffinityProfile): SQL => {
+  const ingredientSim = dimensionSim(
+    p.ingredients,
+    p.ingredientTotal,
+    (values) => sql`select sum(p.w) from ${values}
+      join ${recipeIngredient} ri
+        on ri.recipe_id = ${recipe.recipeId} and ri.ingredient_id = p.id`,
+  );
+  const cookingMethodSim = dimensionSim(
+    p.cookingMethods,
+    p.cookingMethodTotal,
+    (values) => sql`select sum(p.w) from ${values}
+      join ${recipeCookingMethod} rcm
+        on rcm.recipe_id = ${recipe.recipeId} and rcm.cooking_method_id = p.id`,
+  );
+  const categorySim = dimensionSim(
+    p.categories,
+    p.categoryTotal,
+    (values) => sql`select sum(p.w) from ${values} where p.id = ${recipe.categoryId}`,
+  );
+  return sql`(${DIMENSION_WEIGHT.ingredient} * ${ingredientSim}
+    + ${DIMENSION_WEIGHT.cookingMethod} * ${cookingMethodSim}
+    + ${DIMENSION_WEIGHT.category} * ${categorySim})`;
+};
+
+/** published_at is nullable (app-enforced, not a DB constraint) and a NULL here
+ *  would make the whole weighted sum NULL — which sorts FIRST in a DESC order.
+ *  created_at is the fallback. */
+const ageDaysSql = sql`(extract(epoch from (now() - coalesce(${recipe.publishedAt}, ${recipe.createdAt}))) / 86400.0)`;
+const freshnessSql = sql`(1.0 / (1.0 + ${ageDaysSql} / ${FRESHNESS_SCALE_DAYS}::double precision))`;
+/** likes/(likes+K): bounded, and independent of which page is being served. */
+const engagementSql = sql`(select c::double precision / (c + ${ENGAGEMENT_K}::double precision)
+  from (select count(*) as c from ${recipeLike} rl where rl.recipe_id = ${recipe.recipeId}) t)`;
+
+/** Same weights as `composeScore`, over the already-computed component columns of
+ *  the inner select — so each component subquery runs once per candidate, not
+ *  twice (it would, if the sum repeated the expressions inline). */
+const scoreOf = (
+  affinity: SQL | SQL.Aliased,
+  freshness: SQL | SQL.Aliased,
+  engagement: SQL | SQL.Aliased,
+): SQL =>
+  sql`(${SCORE_WEIGHT.affinity} * ${affinity}
+    + ${SCORE_WEIGHT.freshness} * ${freshness}
+    + ${SCORE_WEIGHT.engagement} * ${engagement})`;
+
+/** Candidates are every published recipe except the caller's own posts and the
+ *  ones they already favorited (those live in the saved list). Affinity only
+ *  ranks this set — it never filters it, so a brand-new user still gets a full
+ *  page. The count query must use the SAME predicate or total_pages overshoots. */
+const recommendableWhere = (userId: number) =>
+  and(
+    eq(recipe.status, "published"),
+    sql`${recipe.userId} <> ${userId}`,
+    sql`not exists(select 1 from recipe_favorite rf where rf.recipe_id = ${recipe.recipeId} and rf.user_id = ${userId})`,
+  );
 
 export class RecipesRepository {
   /** Run repo calls inside one transaction (repositories accept the tx as Executor). */
@@ -133,6 +236,152 @@ export class RecipesRepository {
     return row?.total ?? 0;
   }
 
+  // ===== recommended feed (ADR-013) =====
+
+  /**
+   * The caller's interest seeds with their master ids, newest first and capped
+   * per source. Weighting/dedupe/IDF is NOT done here — `buildAffinityProfile`
+   * owns that so it stays unit-testable.
+   */
+  async loadAffinitySeeds(
+    userId: number,
+    caps: Record<AffinitySource, number>,
+    executor: Executor = db,
+  ): Promise<AffinitySeedRow[]> {
+    const statuses = sql.join(
+      OWN_SIGNAL_STATUSES.map((s) => sql`${s}`),
+      sql`, `,
+    );
+    const rows = (await executor.execute(sql`
+      with own as (
+        select recipe_id, 'own' as source
+        from recipe
+        where user_id = ${userId} and status in (${statuses})
+        order by coalesce(published_at, created_at) desc, recipe_id desc
+        limit ${caps.own}
+      ),
+      fav as (
+        select recipe_id, 'favorite' as source
+        from recipe_favorite
+        where user_id = ${userId}
+        order by created_at desc, recipe_id desc
+        limit ${caps.favorite}
+      ),
+      lik as (
+        select recipe_id, 'like' as source
+        from recipe_like
+        where user_id = ${userId}
+        order by created_at desc, recipe_id desc
+        limit ${caps.like}
+      ),
+      seed as (
+        select * from own union all select * from fav union all select * from lik
+      )
+      select
+        seed.recipe_id,
+        seed.source,
+        r.category_id,
+        coalesce((select array_agg(ri.ingredient_id) from recipe_ingredient ri
+                  where ri.recipe_id = seed.recipe_id), '{}'::bigint[]) as ingredient_ids,
+        coalesce((select array_agg(rcm.cooking_method_id) from recipe_cooking_method rcm
+                  where rcm.recipe_id = seed.recipe_id), '{}'::bigint[]) as cooking_method_ids
+      from seed
+      join recipe r on r.recipe_id = seed.recipe_id
+    `)) as unknown as Record<string, unknown>[];
+
+    // int8 comes back as a string from postgres.js (no custom type parser)
+    const ids = (value: unknown): number[] =>
+      Array.isArray(value) ? value.map(Number) : [];
+    return rows.map((row) => ({
+      recipeId: Number(row.recipe_id),
+      source: row.source as AffinitySource,
+      ingredientIds: ids(row.ingredient_ids),
+      cookingMethodIds: ids(row.cooking_method_ids),
+      categoryId: row.category_id == null ? null : Number(row.category_id),
+    }));
+  }
+
+  /** Published-recipe count per profile ingredient (+ the corpus size) for the
+   *  IDF term. Only the profile's ingredients are counted — the rest of the 77
+   *  masters would cost the same scan for a number nobody reads. */
+  async ingredientFrequency(
+    ingredientIds: number[],
+    executor: Executor = db,
+  ): Promise<IngredientFrequency> {
+    const publishedCount = await this.countPublished(executor);
+    if (ingredientIds.length === 0) {
+      return { publishedCount, documentFrequency: new Map() };
+    }
+    const rows = await executor
+      .select({
+        ingredientId: recipeIngredient.ingredientId,
+        df: sql<number>`count(distinct ${recipeIngredient.recipeId})`.mapWith(Number),
+      })
+      .from(recipeIngredient)
+      .innerJoin(recipe, eq(recipeIngredient.recipeId, recipe.recipeId))
+      .where(
+        and(
+          eq(recipe.status, "published"),
+          inArray(recipeIngredient.ingredientId, ingredientIds),
+        ),
+      )
+      .groupBy(recipeIngredient.ingredientId);
+    return {
+      publishedCount,
+      documentFrequency: new Map(rows.map((r) => [r.ingredientId, r.df])),
+    };
+  }
+
+  /** One page of the recommended feed. The score is composed in SQL so ORDER BY
+   *  + LIMIT/OFFSET stay in the database and pagination is consistent. */
+  async listRecommendedCards(
+    profile: AffinityProfile,
+    opts: { limit: number; offset: number },
+    currentUserId: number,
+    executor: Executor = db,
+  ): Promise<ScoredCardRow[]> {
+    // components in an inner select, the weighted sum over its columns outside:
+    // the ordering needs the sum, and this way the dimension subqueries and the
+    // like count are evaluated once per candidate instead of twice
+    const scored = executor
+      .select({
+        ...cardSelect(currentUserId),
+        createdAt: recipe.createdAt, // published_at fallback for the tie-break
+        affinity: sql<number>`${affinitySql(profile)}`.mapWith(Number).as("affinity"),
+        freshness: sql<number>`${freshnessSql}`.mapWith(Number).as("freshness"),
+        engagement: sql<number>`${engagementSql}`.mapWith(Number).as("engagement"),
+      })
+      .from(recipe)
+      .innerJoin(users, eq(recipe.userId, users.userId))
+      .leftJoin(masterTier, eq(users.tierId, masterTier.tierId))
+      .where(recommendableWhere(currentUserId))
+      .as("scored");
+
+    const rows = await executor
+      .select()
+      .from(scored)
+      .orderBy(
+        sql`${scoreOf(scored.affinity, scored.freshness, scored.engagement)} desc`,
+        sql`coalesce(${scored.publishedAt}, ${scored.createdAt}) desc`,
+        desc(scored.recipeId),
+      )
+      .limit(opts.limit)
+      .offset(opts.offset);
+
+    return rows.map(({ createdAt: _createdAt, ...row }) => ({
+      ...row,
+      score: composeScore(row),
+    }));
+  }
+
+  async countRecommendable(currentUserId: number, executor: Executor = db): Promise<number> {
+    const [row] = await executor
+      .select({ total: sql<number>`count(*)`.mapWith(Number) })
+      .from(recipe)
+      .where(recommendableWhere(currentUserId));
+    return row?.total ?? 0;
+  }
+
   /** Saved list: favorited posts, latest save first; others' private/draft filtered out (ADR-005). */
   async listFavoritedCards(
     userId: number,
@@ -151,7 +400,7 @@ export class RecipesRepository {
           or(eq(recipe.status, "published"), eq(recipe.userId, userId)),
         ),
       )
-      .orderBy(desc(recipeFavorite.createdAt))
+      .orderBy(desc(recipeFavorite.createdAt), STABLE_TIE_BREAK)
       .limit(opts.limit)
       .offset(opts.offset);
   }
@@ -184,7 +433,10 @@ export class RecipesRepository {
       .innerJoin(users, eq(recipe.userId, users.userId))
       .leftJoin(masterTier, eq(users.tierId, masterTier.tierId))
       .where(and(eq(recipe.userId, userId), inArray(recipe.status, statuses)))
-      .orderBy(orderBy === "updated" ? desc(recipe.updatedAt) : desc(recipe.publishedAt))
+      .orderBy(
+        orderBy === "updated" ? desc(recipe.updatedAt) : desc(recipe.publishedAt),
+        STABLE_TIE_BREAK,
+      )
       .limit(opts.limit)
       .offset(opts.offset);
   }

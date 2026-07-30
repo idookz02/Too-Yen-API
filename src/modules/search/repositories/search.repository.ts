@@ -286,12 +286,13 @@ export class SearchRepository {
    * "match" needs a filled-in criterion to sort by and "relevance" needs
    * tokens — either falls back to the next meaningful order rather than
    * erroring. Equal match_pct is broken by keyword relevance when there is a
-   * keyword, then by recency.
+   * keyword, then by recency. Every branch ends at recipe_id so the ordering is
+   * total — a non-unique last key lets rows repeat or vanish across pages.
    */
   private searchOrderBy(sort: SearchSort, tokens: string[], s: SearchScoring): SQL[] {
     const relevanceThenNewest =
       tokens.length > 0
-        ? [desc(relevanceScore(tokens)), desc(recipe.publishedAt)]
+        ? [desc(relevanceScore(tokens)), desc(recipe.publishedAt), desc(recipe.recipeId)]
         : SORT_ORDER.newest;
     if (sort === "match" && s.matchPct) {
       return [desc(s.matchPct), ...relevanceThenNewest];
@@ -321,7 +322,7 @@ export class SearchRepository {
       .innerJoin(users, eq(recipe.userId, users.userId))
       .leftJoin(masterTier, eq(users.tierId, masterTier.tierId))
       .where(and(...f.conditions))
-      .orderBy(desc(f.overallPct), desc(recipe.publishedAt))
+      .orderBy(desc(f.overallPct), desc(recipe.publishedAt), desc(recipe.recipeId))
       .limit(opts.limit)
       .offset(opts.offset);
   }

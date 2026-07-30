@@ -537,7 +537,55 @@
                 {
                   "key": "sort",
                   "value": "newest",
+                  "description": "newest | most_liked | most_favorited | recommended",
                   "disabled": true
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Home feed (recommended)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Personalized order from the caller's own recipes, favorites and likes (ADR-013). Hides their own posts and already-favorited recipes.",
+            "url": {
+              "raw": "{{base_url}}/api/v1/recipes/?page=1&limit=20&sort=recommended",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recipes"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "recommended"
                 }
               ]
             },

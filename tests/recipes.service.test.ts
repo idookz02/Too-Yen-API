@@ -8,6 +8,10 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { RecipesService } from "../src/modules/recipes/services/recipes.service";
 import { AppError } from "../src/shared/utils/errors";
 import type {
+  AffinityProfile,
+  AffinitySeedRow,
+} from "../src/modules/recipes/recommend";
+import type {
   CardRow,
   EquipmentInput,
   IngredientInput,
@@ -30,6 +34,11 @@ type State = {
   commentImagePaths: Map<number, string[]>;
   removed: { bucket: string; paths: string[] }[];
   nextMediaId: number;
+  /** recommended feed (ADR-013): seeds the repo would return, and the profiles
+   *  the service actually handed back to it. */
+  affinitySeeds: AffinitySeedRow[];
+  ingredientDf: Map<number, number>;
+  recommendedWith: AffinityProfile[];
 };
 
 const emptyState = (): State => ({
@@ -42,6 +51,9 @@ const emptyState = (): State => ({
   commentImagePaths: new Map(),
   removed: [],
   nextMediaId: 1,
+  affinitySeeds: [],
+  ingredientDf: new Map(),
+  recommendedWith: [],
 });
 
 const makeRow = (over: Partial<RecipeRow> = {}): RecipeRow => ({
@@ -111,6 +123,22 @@ function makeRepo(state: State) {
         .map((r) => cardOf(r, userId)),
     countPublished: async () =>
       [...state.recipes.values()].filter((r) => r.status === "published").length,
+    loadAffinitySeeds: async () => state.affinitySeeds,
+    ingredientFrequency: async (ids: number[]) => ({
+      publishedCount: [...state.recipes.values()].filter((r) => r.status === "published").length,
+      documentFrequency: new Map(ids.map((id) => [id, state.ingredientDf.get(id) ?? 1])),
+    }),
+    // the real query scores + excludes in SQL; here we only record the profile
+    // the service built and mirror the "not the caller's own post" exclusion
+    listRecommendedCards: async (profile: AffinityProfile, _o: unknown, userId: number) => {
+      state.recommendedWith.push(profile);
+      return [...state.recipes.values()]
+        .filter((r) => r.status === "published" && r.userId !== userId)
+        .map((r) => cardOf(r, userId));
+    },
+    countRecommendable: async (userId: number) =>
+      [...state.recipes.values()].filter((r) => r.status === "published" && r.userId !== userId)
+        .length,
     findCardById: async (id: number, userId: number) => {
       const row = state.recipes.get(id);
       return row ? cardOf(row, userId) : null;
@@ -621,6 +649,51 @@ describe("getFeed", () => {
       status: "published",
     });
     expect(res.pagination).toEqual({ page: 1, limit: 20, total: 1, total_pages: 1 });
+  });
+
+  // ===== sort=recommended (ADR-013) =====
+
+  it("recommended builds the profile from the caller's seeds", async () => {
+    seedComplete(state, { status: "published", publishedAt: new Date() });
+    state.affinitySeeds = [
+      {
+        recipeId: 90,
+        source: "own",
+        ingredientIds: [4],
+        cookingMethodIds: [7],
+        categoryId: 3,
+      },
+    ];
+    await service.getFeed({ sort: "recommended" }, stranger);
+    const profile = state.recommendedWith[0]!;
+    expect(profile.cookingMethods).toEqual([{ id: 7, weight: 3 }]);
+    expect(profile.categories).toEqual([{ id: 3, weight: 3 }]);
+    expect(profile.ingredients.map((i) => i.id)).toEqual([4]);
+  });
+
+  it("recommended still returns a full page for a user with no signal at all", async () => {
+    seedComplete(state, { status: "published", publishedAt: new Date() });
+    const res = await service.getFeed({ sort: "recommended" }, stranger);
+    expect(res.data).toHaveLength(1);
+    expect(res.pagination.total).toBe(1);
+    // no seeds -> empty profile, and no ingredient-frequency round trip
+    expect(state.recommendedWith[0]).toEqual({
+      ingredients: [],
+      cookingMethods: [],
+      categories: [],
+      ingredientTotal: 0,
+      cookingMethodTotal: 0,
+      categoryTotal: 0,
+    });
+  });
+
+  it("recommended hides the caller's own posts, unlike the other sorts", async () => {
+    seedComplete(state, { status: "published", publishedAt: new Date() }); // authored by user 1
+    const mine = await service.getFeed({ sort: "recommended" }, owner);
+    expect(mine.data).toEqual([]);
+    expect(mine.pagination.total).toBe(0);
+    const theirs = await service.getFeed({ sort: "recommended" }, stranger);
+    expect(theirs.data).toHaveLength(1);
   });
 });
 
