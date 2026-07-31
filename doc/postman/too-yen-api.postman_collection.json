@@ -2262,6 +2262,110 @@
       ]
     },
     {
+      "name": "Roll",
+      "description": "\"What should I cook today?\" — one press draws a random published recipe plus a random quote (Module 8, ADR-016). 5 draws per user per day, refilling at Asia/Bangkok midnight; the cap is enforced by the database, not by the app counting. **POST /roll** spends a slot, **GET /roll/today** replays what was already drawn (free), and **GET /roll/quota** returns just the counters for a \"3 left\" badge. A draw that fails because nothing is published costs no quota.",
+      "item": [
+        {
+          "name": "Roll a random recipe for today, with a quote",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/roll",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "roll"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "Spends one of 5 daily slots (resets at Asia/Bangkok midnight). Draws uniformly from published recipes, skipping the ones already rolled today unless that empties the pool. `200` — not 201: the result is a draw, not a resource to fetch later. `429 DAILY_LIMIT_REACHED` when the 5 slots are spent; `409 NO_RECIPES_AVAILABLE` when nothing is published, and that case costs no quota. The quote comes back `null` if no active quote exists — it never blocks the draw.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Today's rolls",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/roll/today",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "roll",
+                "today"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "Replay of every roll spent today, oldest slot first — costs no quota. Entries are not re-filtered by recipe status or quote is_active: what was validly shown stays shown. A recipe deleted after the roll comes back as `null`, and the spent slot still counts.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rolls left today",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/roll/quota",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "roll",
+                "quota"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "The counters alone, without hydrating recipe cards — the same numbers `/roll/today` returns. `resets_at` is the next Asia/Bangkok midnight.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Admin",
       "description": "Admin master-data management (Module 6)",
       "item": [

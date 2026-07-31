@@ -25,6 +25,7 @@ import {
   recipeIngredient,
   recipeLike,
   recipeMedia,
+  quote,
   unit,
   users,
 } from "./schema";
@@ -34,6 +35,31 @@ import { BUCKETS, storageService } from "../shared/services/storage.service";
 const log = (msg: string) => console.log(`[seed] ${msg}`);
 
 // ===== reference data =====
+
+/** Kitchen-flavoured encouragement, drawn at random beside a rolled recipe.
+ *  author is null where the line is a proverb rather than a quotation. */
+export const QUOTES: { text: string; author: string | null }[] = [
+  { text: "ครัวไม่เคยรอใคร คนที่ลงมือก่อนได้กินก่อน", author: null },
+  { text: "อาหารจานอร่อยเริ่มจากคนที่กล้าเปิดเตา", author: null },
+  { text: "สูตรที่ดีที่สุดคือสูตรที่คุณลงมือทำจริง", author: null },
+  { text: "ทำพลาดหนึ่งจาน ได้ประสบการณ์หนึ่งมื้อ", author: null },
+  { text: "ความหิวเป็นเครื่องปรุงที่ดีที่สุด", author: "สุภาษิตโบราณ" },
+  { text: "วันนี้ทำง่ายๆ ก็ได้ ขอแค่ได้ทำ", author: null },
+  { text: "คนที่ทำอาหารเป็น ไม่มีวันอดตาย", author: null },
+  { text: "เครื่องปรุงสำคัญที่สุดคือความตั้งใจ", author: null },
+  { text: "มื้อธรรมดาที่ทำเอง ชนะมื้อหรูที่ไม่ได้ตั้งใจกิน", author: null },
+  { text: "อย่ากลัวไหม้ กลัวไม่ได้เริ่มดีกว่า", author: null },
+  { text: "ทุกเชฟเก่งเคยเผาหม้อมาก่อน", author: null },
+  { text: "ชิมก่อนเสิร์ฟ คือความเคารพต่อคนกิน", author: null },
+  { text: "สูตรเป็นแค่แผนที่ ลิ้นของคุณคือเข็มทิศ", author: null },
+  { text: "ทำอาหารให้คนที่รัก คือคำพูดที่ไม่ต้องออกเสียง", author: null },
+  { text: "ครัวสะอาดตอนจบ คือครึ่งหนึ่งของฝีมือ", author: null },
+  { text: "ของสดดี ไม่ต้องปรุงเยอะ", author: null },
+  { text: "ไฟแรงไม่ได้แปลว่าเร็ว ใจเย็นได้ของอร่อยกว่า", author: null },
+  { text: "จานที่ทำซ้ำจนชิน คือจานที่จะกลายเป็นสูตรของคุณ", author: null },
+  { text: "กินอะไรดี เป็นคำถามที่ตอบได้ด้วยการเริ่มหั่น", author: null },
+  { text: "หนึ่งมื้อที่ทำเอง เปลี่ยนทั้งวันให้ดีขึ้นได้", author: null },
+];
 
 async function seedTiers() {
   // min_points is a floor, not a range — user sits in the highest tier where
@@ -307,10 +333,25 @@ async function seedEngagement(adminId: number, recipeIds: number[]) {
   });
 }
 
+/** Quotes drawn beside a daily roll (ADR-016). `quote.text` has no unique
+ *  index — a bad quote is retired with is_active, and two authors may well say
+ *  the same thing — so this guards on the table being empty instead of
+ *  relying on onConflictDoNothing. */
+async function seedQuotes() {
+  const [existing] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(quote);
+  if ((existing?.n ?? 0) > 0) {
+    log("quotes already seeded — skipping");
+    return;
+  }
+  log("seeding quotes...");
+  await db.insert(quote).values(QUOTES);
+}
+
 async function main() {
   log("starting seed...");
   await seedTiers();
   await seedMasters();
+  await seedQuotes();
   const adminId = await seedUser(DEMO.admin);
   const demoId = await seedUser(DEMO.user);
   const recipeIds = await seedRecipes(demoId);
@@ -323,7 +364,11 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((err) => {
-  console.error("[seed] failed:", err);
-  process.exit(1);
-});
+// Run only when invoked directly (`bun run db:seed`), so another script can
+// import a piece of this file — QUOTES, say — without seeding the whole DB.
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error("[seed] failed:", err);
+    process.exit(1);
+  });
+}

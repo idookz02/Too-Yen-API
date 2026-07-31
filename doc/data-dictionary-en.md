@@ -1,7 +1,7 @@
 # Too-Yen — Data Dictionary (English)
 
 References: `too-yen-erd.mermaid`, ADR-001 – ADR-012 | Last updated 2026-07-09
-Status: deployed on Supabase project `too-yen` (19 tables — `recipe_cook_progress` added by `011_cook_progress.sql`, `cart_item` by `012_cart_item.sql`) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
+Status: deployed on Supabase project `too-yen` (22 tables — `recipe_cook_progress` added by `011_cook_progress.sql`, `cart_item` by `012_cart_item.sql`, `quote` + `daily_roll` by `013_daily_roll.sql`) — migrations: `init_too_yen_schema`, `enable_rls_all_tables`, `replace_cooking_time_master_with_minutes`, `add_recipe_description`, `add_user_tier`
 
 Conventions: PK = Primary Key, FK = Foreign Key, UK = Unique | FK ON DELETE behavior noted per table
 
@@ -277,3 +277,36 @@ FK behavior: recipe_id CASCADE; user_id CASCADE — a deleted completion takes i
 
 Constraints: PK(user_id, recipe_id, ingredient_id) — makes "add to cart" idempotent and serves both read paths as a prefix scan; the same ingredient needed by two recipes is deliberately two rows | indexes on (recipe_id) for the cascade and (ingredient_id) for the RESTRICT check
 FK behavior: user_id CASCADE; recipe_id CASCADE; ingredient_id RESTRICT — an ingredient sitting in someone's cart cannot be hard-deleted (masters soft-delete via is_active, ADR-003)
+
+---
+
+## 16. quote — Motivational quotes drawn with a daily roll (ADR-016)
+
+| Column | Type | Null | Key | Description |
+|--------|------|------|-----|-------------|
+| quote_id | BIGINT | NO | PK | Identity |
+| text | VARCHAR(500) | NO | | The line itself. No unique index — two people may well say the same thing, and the seed guards on the table being empty instead |
+| author | VARCHAR(100) | YES | | NULL when it is a proverb rather than a quotation |
+| is_active | BOOLEAN | NO | | Retired quotes stay for history's sake; only active ones are drawn |
+| created_at / updated_at | DATETIME | NO | | updated_at via the shared set_updated_at() trigger |
+
+Constraints: partial index on (quote_id) WHERE is_active — the draw never scans retired rows
+Not a master type: a quote is text + author, not a unique 100-char name, so ADR-003's reactivate-on-duplicate-name rule does not apply (ADR-016 §4)
+
+---
+
+## 17. daily_roll — One row per "what should I cook today?" draw (ADR-016)
+
+| Column | Type | Null | Key | Description |
+|--------|------|------|-----|-------------|
+| roll_id | BIGINT | NO | PK | Identity |
+| user_id | BIGINT | NO | FK → users | Who rolled; always the JWT subject |
+| roll_date | DATE | NO | | Calendar day in **Asia/Bangkok**, computed app-side — not derived from rolled_at |
+| roll_seq | SMALLINT | NO | | Slot 1..5 within the day. The cap lives here, not in application code |
+| recipe_id | BIGINT | YES | FK → recipe | NULL once the recipe is hard-deleted — the spent slot is never refunded |
+| quote_id | BIGINT | YES | FK → quote | NULL when no active quote existed; the quote never blocks a draw |
+| rolled_at | DATETIME | NO | | When it was drawn |
+
+Constraints: CHECK (roll_seq BETWEEN 1 AND 5) + UNIQUE (user_id, roll_date, roll_seq) — together these make a 6th roll unrepresentable, so two concurrent requests cannot both win the same slot (the loser gets 23505 and retries) | index on (user_id, roll_date) serves both the used-count and the "already rolled today" exclusion | indexes on (recipe_id) and (quote_id) for the SET NULL and RESTRICT checks
+FK behavior: user_id CASCADE; recipe_id **SET NULL** (cascade would delete the log row and thereby refund a spent roll); quote_id RESTRICT (quotes retire via is_active, never delete)
+No counter column: the used-count is a COUNT over these rows, per ADR-008

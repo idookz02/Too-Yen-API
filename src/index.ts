@@ -13,6 +13,7 @@ import { engagementController } from "./modules/engagement/engagement.controller
 import { mastersController } from "./modules/masters/masters.controller";
 import { profileController } from "./modules/profile/profile.controller";
 import { recipesController } from "./modules/recipes/recipes.controller";
+import { rollController } from "./modules/roll/roll.controller";
 import { imageSearchController, searchController } from "./modules/search/search.controller";
 
 // request logging (Step 9) — silent under bun test (NODE_ENV=test)
@@ -83,6 +84,7 @@ export const app = new Elysia()
       .use(searchController)
       .use(imageSearchController)
       .use(cartController)
+      .use(rollController)
       .use(adminMasterController)
       .use(mastersController),
   );
