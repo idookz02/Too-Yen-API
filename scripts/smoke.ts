@@ -633,6 +633,156 @@ section("cook mode + completion points (ADR-014)");
   }
 }
 
+section("daily roll (ADR-016)");
+{
+  const { nextResetAt } = await import("../src/shared/utils/app-date");
+
+  // how big is the pool? the no-repeat rule can only be asserted when there
+  // are at least as many published recipes as there are daily slots.
+  const feed = await api("/recipes?page=1&limit=1", { token });
+  const publishedTotal: number = feed.data?.pagination?.total ?? 0;
+
+  const quota0 = await api("/roll/quota", { token });
+  ok(
+    "a fresh user starts with 5 rolls",
+    quota0.status === 200 && quota0.data.limit === 5 && quota0.data.used === 0 && quota0.data.rolls_remaining === 5,
+    quota0.data,
+  );
+  ok(
+    "resets_at is the next Asia/Bangkok midnight",
+    quota0.data?.resets_at === nextResetAt().toISOString(),
+    { got: quota0.data?.resets_at, want: nextResetAt().toISOString() },
+  );
+
+  const drawn: number[] = [];
+  for (let i = 1; i <= 5; i++) {
+    const res = await api("/roll", { method: "POST", token });
+    const body = res.data;
+    if (i === 1) {
+      ok(
+        "first roll -> 200 with a published card + the counter block",
+        res.status === 200 &&
+          body.roll_seq === 1 &&
+          body.recipe?.status === "published" &&
+          typeof body.recipe?.recipe_id === "number" &&
+          body.limit === 5 &&
+          body.used === 1 &&
+          body.rolls_remaining === 4,
+        body,
+      );
+      // quote is nullable by design (no active quote → the draw still happens)
+      ok(
+        "the quote is an object with an author field, or null",
+        body.quote === null || (typeof body.quote?.text === "string" && "author" in body.quote),
+        body.quote,
+      );
+    }
+    if (res.status === 200) drawn.push(body.recipe.recipe_id);
+    if (i === 5) {
+      ok(
+        "the fifth roll empties the quota",
+        res.status === 200 && body.roll_seq === 5 && body.rolls_remaining === 0,
+        body,
+      );
+    }
+  }
+  ok("five rolls were spent", drawn.length === 5, drawn);
+
+  if (publishedTotal >= 5) {
+    ok(
+      "no recipe repeats within the same day",
+      new Set(drawn).size === drawn.length,
+      { drawn, publishedTotal },
+    );
+  } else {
+    // fewer recipes than slots: the draw falls back to the full pool instead
+    // of failing, so repeats are the correct behaviour here.
+    ok(`pool smaller than the quota (${publishedTotal} published) — repeats expected`, true);
+  }
+
+  const over = await api("/roll", { method: "POST", token });
+  ok(
+    "the sixth roll -> 429 DAILY_LIMIT_REACHED",
+    over.status === 429 && over.data.error?.code === "DAILY_LIMIT_REACHED",
+    over.data,
+  );
+
+  const today = await api("/roll/today", { token });
+  ok(
+    "today replays all 5 rolls, oldest slot first",
+    today.status === 200 &&
+      today.data.data.length === 5 &&
+      JSON.stringify(today.data.data.map((d: { roll_seq: number }) => d.roll_seq)) === "[1,2,3,4,5]",
+    today.data,
+  );
+  ok(
+    "today's entries carry the same recipes that were drawn",
+    JSON.stringify(today.data.data.map((d: { recipe: { recipe_id: number } | null }) => d.recipe?.recipe_id ?? null)) ===
+      JSON.stringify(drawn),
+    { history: today.data.data?.map((d: { recipe: { recipe_id: number } | null }) => d.recipe?.recipe_id ?? null), drawn },
+  );
+  ok(
+    "today reports the spent quota and costs nothing itself",
+    today.data.used === 5 && today.data.rolls_remaining === 0,
+    { used: today.data.used, remaining: today.data.rolls_remaining },
+  );
+
+  const quotaEnd = await api("/roll/quota", { token });
+  ok(
+    "quota agrees with today",
+    quotaEnd.data.used === 5 && quotaEnd.data.rolls_remaining === 0,
+    quotaEnd.data,
+  );
+
+  // the cap is a DB invariant, not an app promise (ADR-016 §3): prove the
+  // constraint rejects a sixth slot even when the service is bypassed.
+  {
+    const { db } = await import("../src/db");
+    const { dailyRoll, users } = await import("../src/db/schema");
+    const { appToday } = await import("../src/shared/utils/app-date");
+    const { eq } = await import("drizzle-orm");
+    const [me] = await db
+      .select({ userId: users.userId })
+      .from(users)
+      .where(eq(users.username, SMOKE_USER.username))
+      .limit(1);
+    let rejected = false;
+    try {
+      await db.insert(dailyRoll).values({
+        userId: me!.userId,
+        rollDate: appToday(),
+        rollSeq: 6,
+        recipeId: null,
+        quoteId: null,
+      });
+    } catch {
+      rejected = true;
+    }
+    ok("a direct INSERT of roll_seq = 6 is rejected by the check constraint", rejected);
+
+    let duplicateRejected = false;
+    try {
+      await db.insert(dailyRoll).values({
+        userId: me!.userId,
+        rollDate: appToday(),
+        rollSeq: 1,
+        recipeId: null,
+        quoteId: null,
+      });
+    } catch (err) {
+      const { isRollSeqConflict } = await import(
+        "../src/modules/roll/repositories/roll.repository"
+      );
+      // drizzle wraps the driver error — isRollSeqConflict has to walk .cause,
+      // or a lost race would 500 instead of retrying.
+      duplicateRejected = isRollSeqConflict(err);
+    }
+    ok("a duplicate slot raises a 23505 that isRollSeqConflict recognises", duplicateRejected);
+  }
+
+  // daily_roll rows cascade away with the smoke user in self-cleanup below.
+}
+
 section("profile");
 {
   const me = await api("/users/me", { token });

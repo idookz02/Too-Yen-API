@@ -5,8 +5,9 @@
  * This schema is the authoritative definition (ADR-010 amendment); schema
  * changes flow code → `db:generate` → `db:migrate`. It was first deployed from
  * doc/supabase/001_schema.sql + doc/supabase/003_user_tier.sql
- * (17 tables per doc/data-dictionary-en.md; recipe_cook_progress makes 18,
- * cart_item 19).
+ * (17 tables per doc/data-dictionary-en.md; later migrations add
+ * recipe_cooking_method, recipe_cook_progress, cart_item, and — 013,
+ * ADR-016 — quote + daily_roll, for 22 in the deployed DB.)
  */
 export * from "./master-skill-level";
 export * from "./master-cooking-method";
@@ -28,3 +29,5 @@ export * from "./recipe-favorite";
 export * from "./recent-search";
 export * from "./recipe-cook-progress";
 export * from "./cart-item";
+export * from "./quote";
+export * from "./daily-roll";

@@ -96,6 +96,16 @@ Confirming twice is **not** an error: the second call returns `200` with `points
 
 `POST /cart/missing` has no domain errors: unknown/unpublished recipe ids are dropped from the response instead of failing the call. The two `DELETE`s are idempotent — `204` whether or not the row was there.
 
+## Daily Roll — `/roll/*`
+
+| Status | Code | Endpoint | When |
+|---|---|---|---|
+| 429 | `DAILY_LIMIT_REACHED` | POST `/roll` | All 5 daily slots spent. Refills at the next Asia/Bangkok midnight (`resets_at`) — temporary, hence 429 rather than 403 |
+| 409 | `NO_RECIPES_AVAILABLE` | POST `/roll` | Nothing is `published` to draw from. Costs no quota: the transaction rolls back (ADR-016 §6) |
+| 409 | `ROLL_CONFLICT` | POST `/roll` | Lost the `roll_seq` race 5 attempts running. Effectively unreachable; the call is safe to retry |
+
+`GET /roll/today` and `GET /roll/quota` have no domain errors — they read the caller's own rows and cost no quota.
+
 ## Admin Master — `/admin/master/*` (admin only)
 
 | Status | Code | Endpoint | When |

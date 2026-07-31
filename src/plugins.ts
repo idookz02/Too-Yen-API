@@ -51,6 +51,17 @@ export const globalPlugins = new Elysia({ name: "global-plugins" })
               "`ingredient_ids` and send them on every /cart/missing call.",
           },
           {
+            name: "Roll",
+            description:
+              "\"What should I cook today?\" — one press draws a random published recipe " +
+              "plus a random quote (Module 8, ADR-016). 5 draws per user per day, " +
+              "refilling at Asia/Bangkok midnight; the cap is enforced by the database, " +
+              "not by the app counting. **POST /roll** spends a slot, " +
+              "**GET /roll/today** replays what was already drawn (free), and " +
+              "**GET /roll/quota** returns just the counters for a \"3 left\" badge. " +
+              "A draw that fails because nothing is published costs no quota.",
+          },
+          {
             name: "Admin",
             description: "Admin master-data management (Module 6)",
           },
