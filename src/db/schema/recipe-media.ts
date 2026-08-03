@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -20,9 +21,7 @@ export const recipeMedia = pgTable(
     mediaId: bigint("media_id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    recipeId: bigint("recipe_id", { mode: "number" })
-      .notNull()
-      .references(() => recipe.recipeId, { onDelete: "cascade" }),
+    recipeId: bigint("recipe_id", { mode: "number" }).notNull(),
     mediaType: text("media_type").notNull(),
     bucket: varchar("bucket", { length: 100 }).notNull(),
     objectPath: varchar("object_path", { length: 500 }).notNull(),
@@ -36,10 +35,16 @@ export const recipeMedia = pgTable(
       .defaultNow(),
   },
   (t) => [
+    // spelled as Postgres stores it — see the note in users.ts
     check(
       "recipe_media_media_type_check",
-      sql`${t.mediaType} in ('image','video')`,
+      sql.raw(`media_type = ANY (ARRAY['image'::text, 'video'::text])`),
     ),
+    foreignKey({
+      name: "recipe_media_recipe_id_fkey",
+      columns: [t.recipeId],
+      foreignColumns: [recipe.recipeId],
+    }).onDelete("cascade"),
     index("idx_recipe_media_recipe").on(t.recipeId),
   ],
-);
+).enableRLS();

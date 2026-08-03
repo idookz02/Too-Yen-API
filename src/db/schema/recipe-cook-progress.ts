@@ -1,4 +1,5 @@
-import { bigint, index, integer, pgTable, primaryKey, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, foreignKey, index, integer, pgTable, primaryKey, timestamp } from "drizzle-orm/pg-core";
 import { recipe } from "./recipe";
 import { users } from "./users";
 
@@ -9,12 +10,8 @@ import { users } from "./users";
 export const recipeCookProgress = pgTable(
   "recipe_cook_progress",
   {
-    userId: bigint("user_id", { mode: "number" })
-      .notNull()
-      .references(() => users.userId, { onDelete: "cascade" }),
-    recipeId: bigint("recipe_id", { mode: "number" })
-      .notNull()
-      .references(() => recipe.recipeId, { onDelete: "cascade" }),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
+    recipeId: bigint("recipe_id", { mode: "number" }).notNull(),
     /** Steps viewed in ORDINAL order (by step_number asc), not raw step_number:
      *  cooking_step guarantees uniqueness, not a contiguous 1..N. */
     stepsViewed: integer("steps_viewed").notNull().default(0),
@@ -25,8 +22,22 @@ export const recipeCookProgress = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (t) => [
-    primaryKey({ columns: [t.recipeId, t.userId] }),
-    index("idx_cook_progress_completed").on(t.recipeId), // partial: where completed_at is not null
-    index("idx_cook_progress_user_completed").on(t.userId), // partial: same
+    primaryKey({ name: "recipe_cook_progress_pkey", columns: [t.recipeId, t.userId] }),
+    foreignKey({
+      name: "recipe_cook_progress_user_id_fkey",
+      columns: [t.userId],
+      foreignColumns: [users.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "recipe_cook_progress_recipe_id_fkey",
+      columns: [t.recipeId],
+      foreignColumns: [recipe.recipeId],
+    }).onDelete("cascade"),
+    index("idx_cook_progress_completed")
+      .on(t.recipeId)
+      .where(sql`(completed_at IS NOT NULL)`),
+    index("idx_cook_progress_user_completed")
+      .on(t.userId)
+      .where(sql`(completed_at IS NOT NULL)`),
   ],
-);
+).enableRLS();

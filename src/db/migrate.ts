@@ -5,7 +5,7 @@
  * Workflow: edit src/db/schema/ → `bun run db:generate` → review the SQL → run
  * this. Always review generated SQL before applying.
  *
- * ⚠️ The production DB is already deployed (17 tables). Applying a freshly
+ * ⚠️ The production DB is already deployed (22 tables). Applying a freshly
  * generated INITIAL migration to it will fail (CREATE on existing tables) —
  * baseline the deployed DB first (mark the initial migration as already
  * applied in Drizzle's __drizzle_migrations journal). See ADR-010 amendment.

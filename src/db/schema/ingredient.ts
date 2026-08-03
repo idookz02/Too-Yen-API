@@ -25,4 +25,4 @@ export const ingredient = pgTable(
     // case-insensitive dedupe
     uniqueIndex("uq_ingredient_name").on(sql`lower(${t.name})`),
   ],
-);
+).enableRLS();

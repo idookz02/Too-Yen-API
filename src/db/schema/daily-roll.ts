@@ -3,6 +3,7 @@ import {
   bigint,
   check,
   date,
+  foreignKey,
   index,
   pgTable,
   smallint,
@@ -31,9 +32,7 @@ export const dailyRoll = pgTable(
     rollId: bigint("roll_id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    userId: bigint("user_id", { mode: "number" })
-      .notNull()
-      .references(() => users.userId, { onDelete: "cascade" }),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
     /** Calendar day in Asia/Bangkok, computed server-side (see app-date.ts).
      *  `mode: "string"` keeps it date-only — a JS Date would re-introduce the
      *  UTC ambiguity the timezone decision removed. */
@@ -42,21 +41,36 @@ export const dailyRoll = pgTable(
     rollSeq: smallint("roll_seq").notNull(),
     /** set null, not cascade: recipes are hard-deleted, and cascading here
      *  would silently refund a spent roll. The entry stays, recipe-less. */
-    recipeId: bigint("recipe_id", { mode: "number" }).references(() => recipe.recipeId, {
-      onDelete: "set null",
-    }),
+    recipeId: bigint("recipe_id", { mode: "number" }),
     /** null when no active quote existed at roll time — the quote is garnish,
      *  its absence must not fail the roll. */
-    quoteId: bigint("quote_id", { mode: "number" }).references(() => quote.quoteId, {
-      onDelete: "restrict",
-    }),
+    quoteId: bigint("quote_id", { mode: "number" }),
     rolledAt: timestamp("rolled_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    check("daily_roll_seq_check", sql`${t.rollSeq} between 1 and ${sql.raw(String(DAILY_ROLL_LIMIT))}`),
+    // spelled as Postgres stores it — see the note in users.ts
+    check(
+      "daily_roll_seq_check",
+      sql.raw(`(roll_seq >= 1) AND (roll_seq <= ${DAILY_ROLL_LIMIT})`),
+    ),
     unique("daily_roll_user_date_seq_key").on(t.userId, t.rollDate, t.rollSeq),
+    foreignKey({
+      name: "daily_roll_user_id_fkey",
+      columns: [t.userId],
+      foreignColumns: [users.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "daily_roll_recipe_id_fkey",
+      columns: [t.recipeId],
+      foreignColumns: [recipe.recipeId],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "daily_roll_quote_id_fkey",
+      columns: [t.quoteId],
+      foreignColumns: [quote.quoteId],
+    }).onDelete("restrict"),
     index("idx_daily_roll_user_date").on(t.userId, t.rollDate),
     index("idx_daily_roll_recipe").on(t.recipeId), // `set null` must find these rows
     index("idx_daily_roll_quote").on(t.quoteId), // `restrict` must prove none reference the quote
   ],
-);
+).enableRLS();

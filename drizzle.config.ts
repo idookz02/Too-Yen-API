@@ -5,7 +5,7 @@
  * `bun run db:generate` a migration into ./drizzle, review the SQL, then
  * `bun run db:migrate`.
  *
- * ⚠️ The production DB is already deployed (17 tables). Baseline it before
+ * ⚠️ The production DB is already deployed (22 tables). Baseline it before
  * running an initial generated migration against prod, or `migrate` will try
  * to CREATE existing tables — see the ADR-010 amendment.
  */

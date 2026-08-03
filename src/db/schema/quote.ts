@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { bigint, boolean, index, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 
 // ===== Motivational quote drawn alongside a daily roll (ADR-016) =====
@@ -21,6 +22,6 @@ export const quote = pgTable(
       .defaultNow(),
   },
   (t) => [
-    index("idx_quote_active").on(t.quoteId), // partial: where is_active
+    index("idx_quote_active").on(t.quoteId).where(sql`is_active`),
   ],
-);
+).enableRLS();

@@ -1,6 +1,7 @@
 import {
   bigint,
   boolean,
+  foreignKey,
   index,
   pgTable,
   text,
@@ -18,12 +19,8 @@ export const comment = pgTable(
     commentId: bigint("comment_id", { mode: "number" })
       .primaryKey()
       .generatedAlwaysAsIdentity(),
-    recipeId: bigint("recipe_id", { mode: "number" })
-      .notNull()
-      .references(() => recipe.recipeId, { onDelete: "cascade" }),
-    userId: bigint("user_id", { mode: "number" })
-      .notNull()
-      .references(() => users.userId, { onDelete: "restrict" }),
+    recipeId: bigint("recipe_id", { mode: "number" }).notNull(),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
     commentText: text("comment_text").notNull(),
     imagePath: varchar("image_path", { length: 500 }), // 1 attached image (ADR-009)
     isDeleted: boolean("is_deleted").notNull().default(false),
@@ -32,5 +29,18 @@ export const comment = pgTable(
       .defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }), // nullable — set on edit
   },
-  (t) => [index("idx_comment_recipe").on(t.recipeId, t.createdAt.desc())],
-);
+  (t) => [
+    foreignKey({
+      name: "comment_recipe_id_fkey",
+      columns: [t.recipeId],
+      foreignColumns: [recipe.recipeId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "comment_user_id_fkey",
+      columns: [t.userId],
+      foreignColumns: [users.userId],
+    }).onDelete("restrict"),
+    // .nullsFirst(): bare .desc() emits DESC NULLS LAST, prod is plain DESC
+    index("idx_comment_recipe").on(t.recipeId, t.createdAt.desc().nullsFirst()),
+  ],
+).enableRLS();

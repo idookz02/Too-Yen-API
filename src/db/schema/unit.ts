@@ -20,4 +20,4 @@ export const unit = pgTable(
       .defaultNow(),
   },
   (t) => [uniqueIndex("uq_unit_name").on(sql`lower(${t.name})`)],
-);
+).enableRLS();

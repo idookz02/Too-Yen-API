@@ -20,4 +20,4 @@ export const masterEquipment = pgTable(
   // case-insensitive dedupe, matching ingredient/unit — makes recipe-save
   // find-or-create race-safe (migration equipment_name_case_insensitive_unique)
   (t) => [uniqueIndex("uq_master_equipment_name").on(sql`lower(${t.name})`)],
-);
+).enableRLS();
