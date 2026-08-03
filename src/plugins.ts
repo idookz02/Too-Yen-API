@@ -6,8 +6,38 @@ import { Elysia } from "elysia";
 import { cors } from "@elysiajs/cors";
 import { swagger } from "@elysiajs/swagger";
 
-export const globalPlugins = new Elysia({ name: "global-plugins" })
-  .use(cors())
+const isProduction = process.env.NODE_ENV === "production";
+
+/** Comma-separated allow-list, e.g. CORS_ORIGINS="https://app.too-yen.com,https://staging.too-yen.com" */
+const corsOrigins = (process.env.CORS_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+// Outside production any origin is fine (local web/mobile clients on random ports).
+// In production an unset allow-list denies every cross-origin request rather than
+// falling back to `*` — a wildcard would let any site call the API from a logged-in
+// user's browser. Deny-by-default, not a startup throw: the container still binds a
+// port so /healthz passes and this line is visible in the deploy log.
+if (isProduction && corsOrigins.length === 0) {
+  console.error(
+    "[cors] CORS_ORIGINS unset — all cross-origin requests will be denied. " +
+      "Set it to your app origin(s), comma-separated.",
+  );
+}
+
+// Swagger publishes the full API surface, admin routes included. Off in production
+// unless explicitly opted in. NOTE: `bun run postman:gen` reads /swagger/json, so it
+// needs swagger enabled (it runs locally, where NODE_ENV is not "production").
+const swaggerEnabled = !isProduction || process.env.ENABLE_SWAGGER === "true";
+
+const base = new Elysia({ name: "global-plugins" }).use(
+  cors({ origin: isProduction ? (corsOrigins.length > 0 ? corsOrigins : false) : true }),
+);
+
+export const globalPlugins = !swaggerEnabled
+  ? base
+  : base
   .use(
     swagger({
       documentation: {
