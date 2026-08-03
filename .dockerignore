@@ -1,0 +1,19 @@
+# Host node_modules holds Windows-native sharp/ffmpeg binaries — never ship them,
+# the image reinstalls linux-x64 builds itself.
+node_modules
+.git
+.env
+.env.*
+!.env.example
+
+# Not needed at runtime
+tests
+scripts
+doc
+drizzle
+*.md
+.claude
+.vscode
+dist
+*.log
+.DS_Store
