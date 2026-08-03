@@ -22,7 +22,10 @@ COPY src ./src
 COPY tsconfig.json ./
 
 ENV NODE_ENV=production
-# Railway/Fly inject PORT; 3000 is the local default (src/config/environment.ts)
+# Set PORT explicitly on the platform too, matching this value. Railway does not
+# reliably infer it: leaving it unset got a random runtime PORT that did not match
+# the generated domain's target port, and every request came back 502
+# "Application failed to respond" even though the healthcheck had passed.
 ENV PORT=3000
 EXPOSE 3000
 

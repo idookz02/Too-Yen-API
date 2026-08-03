@@ -235,11 +235,11 @@ async function getOrCreateEquipment(name: string): Promise<number> {
 
 // The recipe table has no free-text difficulty column — it references
 // master_skill_level (src/db/schema/recipe.ts), whose seeded names are
-// Beginner/Intermediate/Advanced.
+// Beginner/Intermediate/Expert — the names actually in the deployed master table.
 const SKILL_BY_DIFFICULTY: Record<string, string> = {
   easy: "Beginner",
   medium: "Intermediate",
-  hard: "Advanced",
+  hard: "Expert",
 };
 
 async function getOrCreateSkillLevel(difficulty: string): Promise<number> {
