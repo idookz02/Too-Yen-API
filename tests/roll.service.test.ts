@@ -45,6 +45,7 @@ const card = (recipeId: number): CardRow => ({
   publishedAt: new Date("2026-07-01T00:00:00Z"),
   authorId: 9,
   authorName: "Author",
+  authorAvatarPath: null,
   tierName: null,
   coverPath: null,
   likeCount: 0,

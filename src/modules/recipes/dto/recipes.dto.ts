@@ -411,9 +411,26 @@ export const RecipeCardDTO = t.Object(
   { description: "Recipe card — the shared shape of every recipe list in the API." },
 );
 
+/** The author block the single-recipe pages (detail + cook mode) return — the
+ *  card lists stay lean and omit the avatar. */
+const AuthorWithPictureDTO = t.Object({
+  user_id: t.Number({ examples: [7] }),
+  display_name: t.String({ examples: ["Aor"] }),
+  tier_name: t.Union([t.String(), t.Null()], {
+    description: "Badge label (Bronze/Silver/…). null until the user earns a tier.",
+    examples: ["Silver"],
+  }),
+  profile_picture_url: t.Union([t.String(), t.Null()], {
+    description: "Public Supabase URL of the author's avatar. null when they never uploaded one.",
+    examples: ["https://xxx.supabase.co/storage/v1/object/public/avatars/7/avatar.webp"],
+  }),
+});
+
 export const RecipeDetailDTO = t.Composite([
-  RecipeCardDTO,
+  // the detail page carries a richer author than the card lists do
+  t.Omit(RecipeCardDTO, ["author"]),
   t.Object({
+    author: AuthorWithPictureDTO,
     description: NullableString,
     cook_time_minutes: NullableNumber,
     servings: NullableNumber,
@@ -475,11 +492,7 @@ export const CookModeDTO = t.Object({
   cover_image_url: NullableString,
   cook_time_minutes: NullableNumber,
   servings: NullableNumber,
-  author: t.Object({
-    user_id: t.Number(),
-    display_name: t.String(),
-    tier_name: NullableString,
-  }),
+  author: AuthorWithPictureDTO,
   ingredients: t.Array(IngredientOutputDTO, {
     description: "The full shopping list for the dish — cook mode does not filter it.",
   }),

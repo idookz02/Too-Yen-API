@@ -22,6 +22,7 @@ const cardRow = (over: Partial<CardRow> = {}): CardRow => ({
   publishedAt: new Date("2026-07-09T08:00:00Z"),
   authorId: 2,
   authorName: "Sak",
+  authorAvatarPath: null,
   tierName: "Silver",
   coverPath: "1/cover.webp",
   likeCount: 45,

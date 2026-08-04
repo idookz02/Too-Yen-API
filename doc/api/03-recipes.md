@@ -42,10 +42,11 @@ Response `200` (recipe card):
 
 draft/private: owner only (`403 FORBIDDEN`)
 
-Response `200`: card fields above, plus:
+Response `200`: card fields above, plus (`author` here also carries `profile_picture_url` — null when the author never uploaded one; the card lists do not):
 
 ```json
-{ "description": "...", "cook_time_minutes": 30, "servings": 4,
+{ "author": { "user_id": 1, "display_name": "Sak", "tier_name": "Silver", "profile_picture_url": "..." },
+  "description": "...", "cook_time_minutes": 30, "servings": 4,
   "skill_level": { "id": 1, "name": "Beginner" },
   "cooking_methods": [ { "id": 2, "name": "Boil" }, { "id": 5, "name": "Grill" } ],
   "category": { "id": 3, "name": "Thai" },
@@ -124,7 +125,7 @@ Walk a recipe one step at a time, then confirm the dish is done. Visibility is t
 
 `progress` = `{ steps_viewed, total_steps, resume_step_number, completed_at }`. **`steps_viewed` counts ordinal positions** (1st, 2nd, … by `step_number` asc), not raw `step_number` — step numbers are unique but not guaranteed contiguous. `resume_step_number` is the next step to show, `null` once all are viewed.
 
-- **GET /recipes/{id}/cook** — `200`: `recipe_id`, `recipe_name`, `cover_image_url`, `cook_time_minutes`, `servings`, `author`, `ingredients[]`, `steps[]` (`step_number`, `instruction`, `duration_minutes`, `image_url`), `progress`. Read-only — no progress row is created here.
+- **GET /recipes/{id}/cook** — `200`: `recipe_id`, `recipe_name`, `cover_image_url`, `cook_time_minutes`, `servings`, `author` (same avatar-carrying shape as the detail page), `ingredients[]`, `steps[]` (`step_number`, `instruction`, `duration_minutes`, `image_url`), `progress`. Read-only — no progress row is created here.
 - **PUT /recipes/{id}/cook/steps/{step_number}** — mark a step viewed. `200`: `progress`. Idempotent, and progress never moves backwards. Only the next unseen step is accepted → `400 STEP_SKIPPED` when jumping ahead; a `step_number` the recipe does not have → `400 VALIDATION_ERROR`. First call creates the progress row (so `started_at` = first step marked).
 - **POST /recipes/{id}/cook/complete** — confirm. `200`: `{ progress, points_awarded, tier: { tier_points, tier_name } }` (`tier` is the *caller's*). Errors: `400 STEPS_INCOMPLETE` when a step is still unseen or the recipe has no steps.
 
