@@ -47,6 +47,7 @@ export type CardRow = {
   publishedAt: Date | null;
   authorId: number;
   authorName: string;
+  authorAvatarPath: string | null;
   tierName: string | null;
   coverPath: string | null;
   likeCount: number;
@@ -103,6 +104,7 @@ export const cardSelect = (userId: number) => ({
   publishedAt: recipe.publishedAt,
   authorId: users.userId,
   authorName: users.displayName,
+  authorAvatarPath: users.profilePicturePath,
   tierName: masterTier.name,
   coverPath: coverPathSql.as("cover_path"),
   likeCount: likeCountSql.as("like_count"),

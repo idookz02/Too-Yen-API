@@ -168,11 +168,7 @@ export class RecipesService {
         : null,
       cook_time_minutes: row.cookTimeMinutes,
       servings: row.servings,
-      author: {
-        user_id: card.authorId,
-        display_name: card.authorName,
-        tier_name: card.tierName,
-      },
+      author: this.mapAuthor(card),
       ingredients: parts.ingredients.map((i) => ({
         ingredient_id: i.ingredientId,
         name: i.name,
@@ -652,6 +648,19 @@ export class RecipesService {
     }
   }
 
+  /** The single-recipe pages (detail + cook mode) show the author's avatar; the
+   *  card lists keep the leaner author from mapRecipeCard. */
+  private mapAuthor(card: CardRow) {
+    return {
+      user_id: card.authorId,
+      display_name: card.authorName,
+      tier_name: card.tierName,
+      profile_picture_url: card.authorAvatarPath
+        ? this.storage.publicUrl(BUCKETS.avatars, card.authorAvatarPath)
+        : null,
+    };
+  }
+
   private mapCard(row: CardRow, user: CurrentUser) {
     return mapRecipeCard(row, user.userId, (b, p) => this.storage.publicUrl(b, p));
   }
@@ -663,6 +672,7 @@ export class RecipesService {
     const m = parts.masters;
     return {
       ...this.mapCard(card, user),
+      author: this.mapAuthor(card),
       description: row.description,
       cook_time_minutes: row.cookTimeMinutes,
       servings: row.servings,

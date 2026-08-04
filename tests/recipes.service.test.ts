@@ -113,6 +113,7 @@ function makeRepo(state: State) {
     publishedAt: row.publishedAt,
     authorId: row.userId,
     authorName: `user-${row.userId}`,
+    authorAvatarPath: `avatars/${row.userId}.webp`,
     tierName: "Bronze",
     coverPath: state.media.get(row.recipeId)?.find((m) => m.isCover)?.objectPath ?? null,
     likeCount: 0,
@@ -425,6 +426,12 @@ describe("getDetail", () => {
     const res = await service.getDetail(1, stranger);
     expect(res.is_owner).toBe(false);
     expect(res.cover_image_url).toBe("https://cdn.test/recipe-media/1/cover.jpg");
+  });
+
+  it("author carries a profile picture url", async () => {
+    seedComplete(state, { status: "published", publishedAt: new Date() });
+    const res = await service.getDetail(1, stranger);
+    expect(res.author.profile_picture_url).toBe("https://cdn.test/avatars/avatars/1.webp");
   });
 });
 
@@ -764,6 +771,7 @@ describe("cook mode", () => {
     const res = await service.getCookMode(1, stranger);
     expect(res.steps.map((s) => s.step_number)).toEqual([1, 2, 5]);
     expect(res.ingredients).toHaveLength(1);
+    expect(res.author.profile_picture_url).toBe("https://cdn.test/avatars/avatars/1.webp");
     expect(res.progress).toMatchObject({
       steps_viewed: 0,
       total_steps: 3,
