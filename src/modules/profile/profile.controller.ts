@@ -6,6 +6,7 @@ import {
   AvatarBodyDTO,
   AvatarResponseDTO,
   CardListResponseDTO,
+  CookSessionListResponseDTO,
   MeResponseDTO,
   OwnRecipesQueryDTO,
   UpdateMeDTO,
@@ -80,6 +81,25 @@ export const profileController = new Elysia({ prefix: "/users/me" })
         tags: ["Profile"],
         summary: "My drafts",
         description: "Own drafts, most recently edited first.",
+      },
+    },
+  )
+
+  // GET /users/me/cook-sessions
+  .get(
+    "/cook-sessions",
+    ({ query, currentUser }) => profileService.cookSessions(query, currentUser),
+    {
+      query: PaginationQueryDTO,
+      response: { 200: CookSessionListResponseDTO },
+      detail: {
+        tags: ["Profile"],
+        summary: "Unfinished cook sessions",
+        description:
+          "Recipes started in cook mode and never confirmed, last step marked first. " +
+          "Each row carries `progress.resume_step_number` — open GET /recipes/{id}/cook " +
+          "to continue. Recipes the author has since unpublished drop out (ADR-005), and " +
+          "a confirmed session leaves the list for good (there is no reset — ADR-014).",
       },
     },
   )

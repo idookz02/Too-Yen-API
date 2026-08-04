@@ -7,7 +7,7 @@ import {
   recipesRepository,
   type RecipesRepository,
 } from "../../recipes/repositories/recipes.repository";
-import { mapRecipeCard } from "../../recipes/services/recipe-card";
+import { mapAuthorWithPicture, mapRecipeCard } from "../../recipes/services/recipe-card";
 import {
   BUCKETS,
   buildObjectPath,
@@ -30,7 +30,12 @@ export type ProfileServiceDeps = {
   repo?: Pick<ProfileRepository, "findMe" | "updateProfile" | "updateAvatarPath">;
   recipesRepo?: Pick<
     RecipesRepository,
-    "listFavoritedCards" | "countFavorited" | "listOwnCards" | "countOwn"
+    | "listFavoritedCards"
+    | "countFavorited"
+    | "listOwnCards"
+    | "countOwn"
+    | "listInProgressCookCards"
+    | "countInProgressCook"
   >;
   storage?: Pick<StorageService, "upload" | "remove" | "publicUrl">;
   media?: Pick<MediaProcessingService, "processImage">;
@@ -100,6 +105,30 @@ export class ProfileService {
       this.recipesRepo.countFavorited(user.userId),
     ]);
     return paginated(rows.map((r) => this.mapCard(r, user)), page, limit, total);
+  }
+
+  /** GET /users/me/cook-sessions — recipes started in cook mode and never
+   *  confirmed, last touched first. Only unfinished ones: a completed session
+   *  is a scored event (ADR-014), not something to resume. */
+  async cookSessions(query: { page?: number; limit?: number }, user: CurrentUser) {
+    const { page, limit, offset } = parsePagination(query);
+    const [rows, total] = await Promise.all([
+      this.recipesRepo.listInProgressCookCards(user.userId, { limit, offset }),
+      this.recipesRepo.countInProgressCook(user.userId),
+    ]);
+    const data = rows.map((row) => ({
+      ...this.mapCard(row, user),
+      author: mapAuthorWithPicture(row, (b, p) => this.storage.publicUrl(b, p)),
+      started_at: row.startedAt.toISOString(),
+      updated_at: row.progressUpdatedAt.toISOString(),
+      progress: {
+        // the author can delete steps after you started — clamp like cook mode does
+        steps_viewed: Math.min(row.stepsViewed, row.totalSteps),
+        total_steps: row.totalSteps,
+        resume_step_number: row.resumeStepNumber,
+      },
+    }));
+    return paginated(data, page, limit, total);
   }
 
   // GET /users/me/drafts — most recently edited first

@@ -595,6 +595,24 @@ section("cook mode + completion points (ADR-014)");
     ok("confirming before viewing every step -> 400 STEPS_INCOMPLETE",
       early.status === 400 && early.data.error?.code === "STEPS_INCOMPLETE", early.data);
 
+    // one step in, the session shows up in the resume list (re-marking it below
+    // is idempotent, so walking on from here is unaffected)
+    const first = await api(`/recipes/${cookRecipeId}/cook/steps/${steps[0]}`, {
+      method: "PUT",
+      token,
+    });
+    if (first.status !== 200) ok(`mark step ${steps[0]} -> 200`, false, first.data);
+    const open = await api("/users/me/cook-sessions", { token });
+    const session = open.data.data?.find(
+      (s: { recipe_id: number }) => s.recipe_id === cookRecipeId,
+    );
+    ok("unfinished session is listed with its resume point and the author's avatar",
+      open.status === 200 && session?.progress.steps_viewed === 1 &&
+        session.progress.resume_step_number === steps[1] &&
+        session.progress.total_steps === steps.length &&
+        "profile_picture_url" in session.author,
+      session?.progress);
+
     for (const n of steps) {
       const marked = await api(`/recipes/${cookRecipeId}/cook/steps/${n}`, { method: "PUT", token });
       if (marked.status !== 200) ok(`mark step ${n} -> 200`, false, marked.data);
@@ -608,6 +626,12 @@ section("cook mode + completion points (ADR-014)");
     ok("complete -> 200 with points_awarded 30",
       done.status === 200 && done.data.points_awarded === 30 && done.data.progress.completed_at,
       done.data);
+
+    const afterDone = await api("/users/me/cook-sessions", { token });
+    ok("a confirmed session leaves the resume list",
+      afterDone.status === 200 &&
+        !afterDone.data.data.some((s: { recipe_id: number }) => s.recipe_id === cookRecipeId),
+      afterDone.data.pagination);
 
     const cookAfter = await pointsOf(cookId);
     const authorAfter = await pointsOf(authorId);
