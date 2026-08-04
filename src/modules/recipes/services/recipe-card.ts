@@ -8,6 +8,20 @@ import type { RecipeStatus } from "../dto/recipes.dto";
 
 export type PublicUrlFn = (bucket: Bucket, path: string) => string;
 
+/** The author block with the avatar — used by the single-recipe pages (detail,
+ *  cook mode) and the cook-sessions list. The card lists keep the leaner one
+ *  below so their contract does not change. */
+export function mapAuthorWithPicture(row: CardRow, publicUrl: PublicUrlFn) {
+  return {
+    user_id: row.authorId,
+    display_name: row.authorName,
+    tier_name: row.tierName,
+    profile_picture_url: row.authorAvatarPath
+      ? publicUrl(BUCKETS.avatars, row.authorAvatarPath)
+      : null,
+  };
+}
+
 export function mapRecipeCard(row: CardRow, currentUserId: number, publicUrl: PublicUrlFn) {
   return {
     recipe_id: row.recipeId,

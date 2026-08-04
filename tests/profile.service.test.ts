@@ -6,7 +6,7 @@ import { ProfileService } from "../src/modules/profile/services/profile.service"
 import { AppError } from "../src/shared/utils/errors";
 import { verifyPassword } from "../src/shared/utils/password";
 import type { MeRow } from "../src/modules/profile/repositories/profile.repository";
-import type { CardRow } from "../src/modules/recipes/repositories/recipes.repository";
+import type { CardRow, CookSessionRow } from "../src/modules/recipes/repositories/recipes.repository";
 
 const makeMe = (over: Partial<MeRow["user"]> = {}): MeRow => ({
   user: {
@@ -53,7 +53,18 @@ type State = {
   listCalls: { statuses?: string[]; orderBy?: string }[];
   savedRows: CardRow[];
   ownRows: CardRow[];
+  cookRows: CookSessionRow[];
 };
+
+const cookRow = (over: Partial<CookSessionRow> = {}): CookSessionRow => ({
+  ...cardRow(),
+  startedAt: new Date("2026-08-04T09:00:00Z"),
+  progressUpdatedAt: new Date("2026-08-04T09:12:00Z"),
+  stepsViewed: 2,
+  totalSteps: 5,
+  resumeStepNumber: 3,
+  ...over,
+});
 
 let state: State;
 let service: ProfileService;
@@ -67,6 +78,7 @@ beforeEach(() => {
     listCalls: [],
     savedRows: [],
     ownRows: [],
+    cookRows: [],
   };
   service = new ProfileService({
     repo: {
@@ -89,6 +101,8 @@ beforeEach(() => {
         return state.ownRows;
       },
       countOwn: async () => state.ownRows.length,
+      listInProgressCookCards: async () => state.cookRows,
+      countInProgressCook: async () => state.cookRows.length,
     },
     storage: {
       upload: async (_b: string, path: string) => path,
@@ -202,5 +216,33 @@ describe("lists", () => {
   it("ownRecipes respects an explicit status filter", async () => {
     await service.ownRecipes({ status: "private" }, user);
     expect(state.listCalls[0]!.statuses).toEqual(["private"]);
+  });
+});
+
+describe("cookSessions", () => {
+  it("returns the card, the resume point and both timestamps", async () => {
+    state.cookRows = [cookRow({ authorId: 2, authorName: "Aor", authorAvatarPath: "2/me.webp" })];
+    const res = await service.cookSessions({}, user);
+    expect(res.data[0]).toMatchObject({
+      recipe_id: 1,
+      is_owner: false,
+      started_at: "2026-08-04T09:00:00.000Z",
+      updated_at: "2026-08-04T09:12:00.000Z",
+      progress: { steps_viewed: 2, total_steps: 5, resume_step_number: 3 },
+    });
+    expect(res.data[0]!.author.profile_picture_url).toBe("https://cdn.test/avatars/2/me.webp");
+    expect(res.pagination.total).toBe(1);
+  });
+
+  it("resume_step_number is null once every step was viewed", async () => {
+    state.cookRows = [cookRow({ stepsViewed: 5, resumeStepNumber: null })];
+    const res = await service.cookSessions({}, user);
+    expect(res.data[0]!.progress).toMatchObject({ steps_viewed: 5, resume_step_number: null });
+  });
+
+  it("clamps steps_viewed when the author deleted steps after the cook started", async () => {
+    state.cookRows = [cookRow({ stepsViewed: 4, totalSteps: 2, resumeStepNumber: null })];
+    const res = await service.cookSessions({}, user);
+    expect(res.data[0]!.progress).toMatchObject({ steps_viewed: 2, total_steps: 2 });
   });
 });

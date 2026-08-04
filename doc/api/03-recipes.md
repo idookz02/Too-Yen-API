@@ -129,6 +129,8 @@ Walk a recipe one step at a time, then confirm the dish is done. Visibility is t
 - **PUT /recipes/{id}/cook/steps/{step_number}** — mark a step viewed. `200`: `progress`. Idempotent, and progress never moves backwards. Only the next unseen step is accepted → `400 STEP_SKIPPED` when jumping ahead; a `step_number` the recipe does not have → `400 VALIDATION_ERROR`. First call creates the progress row (so `started_at` = first step marked).
 - **POST /recipes/{id}/cook/complete** — confirm. `200`: `{ progress, points_awarded, tier: { tier_points, tier_name } }` (`tier` is the *caller's*). Errors: `400 STEPS_INCOMPLETE` when a step is still unseen or the recipe has no steps.
 
+Unfinished sessions across all recipes are listed at **GET /users/me/cook-sessions** (02-profile).
+
 **Points (ADR-014, amends ADR-012):** confirming awards **30 tier points to the author and 30 to the cook**, once per (recipe, user) — a repeat call is a `200` no-op with `points_awarded: 0`. Cooking your own recipe records progress but awards nothing (`points_awarded: 0`), mirroring the self-like/self-favorite exclusion. Points come from a DB trigger counting completion rows, so deleting a completion lowers both scores again. There is no reset endpoint.
 
 ## Media

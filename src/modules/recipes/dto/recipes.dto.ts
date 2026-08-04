@@ -411,9 +411,9 @@ export const RecipeCardDTO = t.Object(
   { description: "Recipe card — the shared shape of every recipe list in the API." },
 );
 
-/** The author block the single-recipe pages (detail + cook mode) return — the
- *  card lists stay lean and omit the avatar. */
-const AuthorWithPictureDTO = t.Object({
+/** The author block the single-recipe pages (detail + cook mode) and the
+ *  cook-sessions list return — the card lists stay lean and omit the avatar. */
+export const AuthorWithPictureDTO = t.Object({
   user_id: t.Number({ examples: [7] }),
   display_name: t.String({ examples: ["Aor"] }),
   tier_name: t.Union([t.String(), t.Null()], {

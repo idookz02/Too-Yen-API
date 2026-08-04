@@ -46,3 +46,23 @@ Own drafts | Response `200`: paginated recipe cards (status = draft)
 ## GET /users/me/recipes?status=published|private&page=&limit=
 
 Own posts on the Profile page, including private posts hidden from the feed (create-recipe M3 ACs)
+
+## GET /users/me/cook-sessions?page=&limit= (decision 2026-08-04)
+
+Recipes started in cook mode and never confirmed — the "pick up where I left off" list. Ordered by last step marked, latest first. Only unfinished sessions (`completed_at is null`): a confirmed one is a scored event (ADR-014), not something to resume, and there is no reset endpoint. Others' posts pulled back to private/draft after the cook started are filtered out (ADR-005), so every row resumes without a `403`.
+
+Response `200`: paginated recipe cards, each with the cook-mode `progress` block. `author` here carries `profile_picture_url` like the cook-mode screen it opens into; the plain card lists do not.
+
+```json
+{ "data": [ {
+    "recipe_id": 10, "recipe_name": "ต้มยำกุ้ง", "cover_image_url": "...",
+    "author": { "user_id": 1, "display_name": "Sak", "tier_name": "Silver", "profile_picture_url": "..." },
+    "like_count": 12, "favorite_count": 3, "comment_count": 5,
+    "liked_by_me": false, "favorited_by_me": false, "is_owner": false,
+    "status": "published", "published_at": "...",
+    "started_at": "2026-08-04T09:00:00.000Z", "updated_at": "2026-08-04T09:12:00.000Z",
+    "progress": { "steps_viewed": 2, "total_steps": 5, "resume_step_number": 3 }
+  } ], "pagination": { } }
+```
+
+`started_at` = when the first step was marked (cook mode creates no row on read). `resume_step_number` is `null` when every step was viewed and only `POST /recipes/{id}/cook/complete` is left. If the author deleted steps after the cook started, `steps_viewed` is clamped to `total_steps`.

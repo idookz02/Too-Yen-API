@@ -1,6 +1,6 @@
 import { t } from "elysia";
 import { PaginationMetaDTO, PaginationQueryDTO } from "../../../shared/utils/pagination";
-import { RecipeCardDTO } from "../../recipes/dto/recipes.dto";
+import { AuthorWithPictureDTO, RecipeCardDTO } from "../../recipes/dto/recipes.dto";
 
 /** The user's badge — the same object the auth responses return. */
 export const TierDTO = t.Object({
@@ -87,5 +87,41 @@ export const AvatarResponseDTO = t.Object({
 
 export const CardListResponseDTO = t.Object({
   data: t.Array(RecipeCardDTO),
+  pagination: PaginationMetaDTO,
+});
+
+/** A recipe the caller started cooking and never confirmed (ADR-014). The card
+ *  fields are the usual ones; the author carries an avatar like the cook-mode
+ *  screen it resumes into. */
+export const CookSessionDTO = t.Composite([
+  t.Omit(RecipeCardDTO, ["author"]),
+  t.Object({
+    author: AuthorWithPictureDTO,
+    started_at: t.String({
+      format: "date-time",
+      description: "When the first step was marked — cook mode itself creates nothing.",
+    }),
+    updated_at: t.String({
+      format: "date-time",
+      description: "Last step marked. The list is sorted by this, newest first.",
+    }),
+    progress: t.Object({
+      steps_viewed: t.Number({
+        description: "Ordinal positions viewed (1st, 2nd, …), never a raw step_number.",
+        examples: [2],
+      }),
+      total_steps: t.Number({ examples: [5] }),
+      resume_step_number: t.Union([t.Number(), t.Null()], {
+        description:
+          "The step to open. null when every step was viewed and only the confirmation " +
+          "at POST /recipes/{id}/cook/complete is left.",
+        examples: [3],
+      }),
+    }),
+  }),
+]);
+
+export const CookSessionListResponseDTO = t.Object({
+  data: t.Array(CookSessionDTO),
   pagination: PaginationMetaDTO,
 });
