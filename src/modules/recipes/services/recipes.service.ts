@@ -15,7 +15,7 @@ import {
   mediaProcessingService,
   type MediaProcessingService,
 } from "../../../shared/services/media-processing.service";
-import { mapRecipeCard } from "./recipe-card";
+import { mapAuthorWithPicture, mapRecipeCard } from "./recipe-card";
 import { COOK_COMPLETION_POINTS } from "../cook";
 import {
   buildAffinityProfile,
@@ -648,17 +648,8 @@ export class RecipesService {
     }
   }
 
-  /** The single-recipe pages (detail + cook mode) show the author's avatar; the
-   *  card lists keep the leaner author from mapRecipeCard. */
   private mapAuthor(card: CardRow) {
-    return {
-      user_id: card.authorId,
-      display_name: card.authorName,
-      tier_name: card.tierName,
-      profile_picture_url: card.authorAvatarPath
-        ? this.storage.publicUrl(BUCKETS.avatars, card.authorAvatarPath)
-        : null,
-    };
+    return mapAuthorWithPicture(card, (b, p) => this.storage.publicUrl(b, p));
   }
 
   private mapCard(row: CardRow, user: CurrentUser) {

@@ -465,6 +465,53 @@
           "response": []
         },
         {
+          "name": "Unfinished cook sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/me/cook-sessions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "cook-sessions"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number. Out-of-range pages return an empty `data`, not a 404.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Rows per page. Values above 100 are clamped to 100, not rejected.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Recipes started in cook mode and never confirmed, last step marked first. Each row carries `progress.resume_step_number` — open GET /recipes/{id}/cook to continue. Recipes the author has since unpublished drop out (ADR-005), and a confirmed session leaves the list for good (there is no reset — ADR-014).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "My posts",
           "request": {
             "method": "GET",

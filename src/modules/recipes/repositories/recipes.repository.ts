@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, type Executor } from "../../../db";
 import {
   comment,
@@ -113,6 +113,34 @@ export const cardSelect = (userId: number) => ({
   likedByMe: likedByMeSql(userId).as("liked_by_me"),
   favoritedByMe: favoritedByMeSql(userId).as("favorited_by_me"),
 });
+
+/** A card plus the caller's unfinished cook session on it. */
+export type CookSessionRow = CardRow & {
+  startedAt: Date;
+  progressUpdatedAt: Date;
+  stepsViewed: number;
+  totalSteps: number;
+  /** null once every step has been viewed (confirmation is all that is left). */
+  resumeStepNumber: number | null;
+};
+
+const totalStepsSql = sql<number>`(select count(*) from ${cookingStep} cs where cs.recipe_id = ${recipe.recipeId})`.mapWith(Number);
+
+/** The step to resume at: the (steps_viewed + 1)-th by step_number, since
+ *  progress counts ordinal positions and step numbers may have gaps. */
+const resumeStepNumberSql = sql<number | null>`(
+  select cs.step_number from ${cookingStep} cs
+  where cs.recipe_id = ${recipe.recipeId}
+  order by cs.step_number asc
+  offset ${recipeCookProgress.stepsViewed} limit 1
+)`;
+
+const inProgressWhere = (userId: number) =>
+  and(
+    eq(recipeCookProgress.userId, userId),
+    isNull(recipeCookProgress.completedAt),
+    or(eq(recipe.status, "published"), eq(recipe.userId, userId)),
+  );
 
 /** Every paginated ordering ends with recipe_id so it is total: without a unique
  *  last key, rows with an equal leading key can repeat or vanish across pages. */
@@ -420,6 +448,43 @@ export class RecipesRepository {
           or(eq(recipe.status, "published"), eq(recipe.userId, userId)),
         ),
       );
+    return row?.total ?? 0;
+  }
+
+  /** Unfinished cook sessions: a progress row exists but was never confirmed.
+   *  A row only exists once a step was marked, so steps_viewed is always >= 1.
+   *  Same visibility rule as the saved list (ADR-005) — a recipe pulled back to
+   *  private after you started it drops out rather than resuming into a 403. */
+  async listInProgressCookCards(
+    userId: number,
+    opts: { limit: number; offset: number },
+    executor: Executor = db,
+  ): Promise<CookSessionRow[]> {
+    return executor
+      .select({
+        ...cardSelect(userId),
+        startedAt: recipeCookProgress.startedAt,
+        progressUpdatedAt: recipeCookProgress.updatedAt,
+        stepsViewed: recipeCookProgress.stepsViewed,
+        totalSteps: totalStepsSql.as("total_steps"),
+        resumeStepNumber: resumeStepNumberSql.as("resume_step_number"),
+      })
+      .from(recipeCookProgress)
+      .innerJoin(recipe, eq(recipeCookProgress.recipeId, recipe.recipeId))
+      .innerJoin(users, eq(recipe.userId, users.userId))
+      .leftJoin(masterTier, eq(users.tierId, masterTier.tierId))
+      .where(inProgressWhere(userId))
+      .orderBy(desc(recipeCookProgress.updatedAt), STABLE_TIE_BREAK)
+      .limit(opts.limit)
+      .offset(opts.offset);
+  }
+
+  async countInProgressCook(userId: number, executor: Executor = db): Promise<number> {
+    const [row] = await executor
+      .select({ total: sql<number>`count(*)`.mapWith(Number) })
+      .from(recipeCookProgress)
+      .innerJoin(recipe, eq(recipeCookProgress.recipeId, recipe.recipeId))
+      .where(inProgressWhere(userId));
     return row?.total ?? 0;
   }
 

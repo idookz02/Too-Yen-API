@@ -11,7 +11,7 @@ Base URL: `/api/v1` | References: data-dictionary-en.md, ADR-001–012 | 2026-07
 | # | Module | File | Covers |
 |---|--------|------|--------|
 | 1 | Auth | [01-auth.md](01-auth.md) | sign-up, login, forgot password |
-| 2 | Profile | [02-profile.md](02-profile.md) | view/edit profile, avatar, saved, drafts |
+| 2 | Profile | [02-profile.md](02-profile.md) | view/edit profile, avatar, saved, drafts, unfinished cook sessions |
 | 3 | Recipes | [03-recipes.md](03-recipes.md) | feed, CRUD, draft/publish/visibility, media |
 | 4 | Engagement | [04-engagement.md](04-engagement.md) | like, favorite, comment |
 | 5 | Search | [05-search.md](05-search.md) | keyword, advanced, recent, autocomplete |
